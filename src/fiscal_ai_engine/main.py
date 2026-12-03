@@ -910,7 +910,7 @@ async def health_check(extractor: UnifiedPolicyExtractor = Depends(get_policy_ex
         "version": "2.0.0",
         "model": extractor.model_name,
         "provider": extractor.get_provider(),
-        "baseline": "Germany Federal Budget 2027 (Regierungsentwurf 2027) & Spain State Budget 2027 (PGE 2027 Est.)",
+        "baseline": "Germany Federal Budget 2027 Draft & Spain State Budget 2027 (Est.)",
         "openai_api_configured": has_openai_key,
         "gemini_api_configured": has_gemini_key,
         "supported_countries": ["DE", "ES"],

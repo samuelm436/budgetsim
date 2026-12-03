@@ -334,7 +334,7 @@ const activeBudgetState: ActiveBudgetState = {
   country_code: "DE",
   fiscal_year: 2027,
   baseline_label:
-    "German Federal Budget 2027 — Government Draft (Regierungsentwurf 2027)",
+    "German Federal Budget 2027 — Government Draft",
   initial_2027_summary: null,
   active_summary: null,
   active_bar_chart: null,

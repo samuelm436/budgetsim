@@ -165,17 +165,17 @@ BASELINES_BY_COUNTRY: Dict[str, CountryFiscalBaseline] = {
 BASELINE_METADATA: Dict[str, Dict[str, Any]] = {
     "DE": {
         "country_name": "Germany",
-        "label": "German Federal Budget 2027 — Government Draft (Regierungsentwurf 2027)",
+        "label": "German Federal Budget 2027 — Government Draft",
         "short_title": "Federal Budget 2027",
-        "expenditure_section_label": "Federal Expenditures (2027 Einzelpläne)",
-        "deficit_label": "Net Borrowing / Fiscal Deficit (Nettokreditaufnahme)",
+        "expenditure_section_label": "Federal Expenditures (2027 Budget Chapters)",
+        "deficit_label": "Net Borrowing / Fiscal Deficit",
         "draft_column_label": "2027 Gov. Draft",
         "pool_label": "2027 Federal Budget Pool",
         "official_citations": [
             GroundingCitation(
-                title="German Federal Ministry of Finance (BMF) – Government Draft for the 2027 Federal Budget (Regierungsentwurf 2027, Drucksache 21/7300)",
+                title="German Federal Ministry of Finance (BMF) – Official 2027 Federal Budget Draft",
                 uri="https://www.bundeshaushalt.de/",
-                snippet="Core budget volume of €555.4B, non-credit revenues of €436.7B (tax revenues €398.6B), and net borrowing requirement of €118.7B across Einzelpläne 11, 14, 32, 12, 30, 17, 09/16.",
+                snippet="Core budget volume of €555.4B, non-credit revenues of €436.7B (tax revenues €398.6B), and net borrowing requirement of €118.7B across departmental chapters.",
                 retrieved_via="OFFICIAL_BASELINE_REGISTRY",
             ),
             GroundingCitation(
@@ -238,14 +238,14 @@ CATEGORY_DISPLAY_NAMES: Dict[str, str] = {
     "corporate_and_business_taxes": "Corporate & Business Taxes",
     "energy_and_environmental_taxes": "Energy, Carbon & Excise Taxes",
     "non_tax_and_other_revenues": "Non-Tax, Tolls & Administrative Revenues",
-    # Expenditures (2027 Government Draft Einzelpläne)
-    "labor_and_social_affairs_ep11": "Labor & Social Affairs — Pensions & Welfare (EP 11)",
-    "defense_and_security_ep14": "Defense & Military Procurement (EP 14)",
-    "federal_debt_interest_ep32": "Federal Debt Interest Service (EP 32)",
-    "transport_and_digital_ep12": "Transport, Rail & Digital Infrastructure (EP 12)",
-    "research_tech_and_aerospace_ep30": "Research, AI, Tech & Aerospace (EP 30)",
-    "family_education_and_youth_ep17": "Family, Education, Seniors & Youth (EP 17)",
-    "economic_affairs_energy_climate_ep09_16": "Economic Affairs, Energy & Environment (EP 09/16)",
+    # Expenditures (2027 Government Draft Chapters)
+    "labor_and_social_affairs_ep11": "Labor & Social Affairs — Pensions & Welfare",
+    "defense_and_security_ep14": "Defense & Military Procurement",
+    "federal_debt_interest_ep32": "Federal Debt Interest Service",
+    "transport_and_digital_ep12": "Transport, Rail & Digital Infrastructure",
+    "research_tech_and_aerospace_ep30": "Research, AI, Tech & Aerospace",
+    "family_education_and_youth_ep17": "Family, Education, Seniors & Youth",
+    "economic_affairs_energy_climate_ep09_16": "Economic Affairs, Energy & Environment",
     "general_administration_and_other": "General Financial Admin, Health, Interior & Subsidies",
     "general_financial_admin_and_other": "General Financial Admin, Health, Interior & Subsidies",
 }

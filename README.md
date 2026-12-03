@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 ### Supported 2027 National Baselines
-- **Germany (`DE`)**: Official 2027 Federal Budget Draft (*Regierungsentwurf 2027*, BT-Drs. 21/7300) — **€555.4B** core expenditures, **€436.7B** non-credit revenues, **€118.7B** net borrowing, 68.8M adults.
+- **Germany (`DE`)**: Official 2027 Federal Budget Draft — **€555.4B** core expenditures, **€436.7B** non-credit revenues, **€118.7B** net borrowing, 68.8M adults.
 - **Spain (`ES`)**: Estimated 2027 Consolidated State & Social Security Budget (*PGE 2027 Est.*, aligned with AIReF / *Ministerio de Hacienda*) — **€496.0B** consolidated expenditures, **€451.5B** revenues & social contributions, **€44.5B** deficit (~2.57% GDP), 40.8M adults.
 
 ---

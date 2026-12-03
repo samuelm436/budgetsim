@@ -1666,7 +1666,7 @@
       <div id="chat-messages">
         <div class="msg assistant">
           <p id="welcome-baseline-title" style="font-weight: 600; color: #0f172a; margin-bottom: 4px;">
-            2027 Federal Budget Baseline Loaded (Regierungsentwurf 2027)
+            2027 Federal Budget Baseline Loaded (Government Draft)
           </p>
           <p id="welcome-baseline-desc" style="color: var(--text-secondary); font-size: 0.82rem; line-height: 1.5;">
             Core expenditures total <strong>€555.4B</strong> against <strong>€436.7B</strong> in non-credit revenues, leaving a net borrowing requirement of <strong>€118.7B</strong>.
@@ -1717,28 +1717,27 @@
           <div class="kpi-title">Non-Credit Revenues</div>
           <div class="kpi-main">
             <span id="kpi-rev">€436.7B</span>
-            <span class="kpi-sub" id="kpi-rev-delta">2027 Draft: €436.7B</span>
+            <span class="kpi-sub" id="kpi-rev-delta">€0.0B</span>
           </div>
         </div>
         <div class="kpi-card exp">
           <div class="kpi-title">Total Expenditures</div>
           <div class="kpi-main">
             <span id="kpi-exp">€555.4B</span>
-            <span class="kpi-sub" id="kpi-exp-delta">2027 Draft: €555.4B</span>
+            <span class="kpi-sub" id="kpi-exp-delta">€0.0B</span>
           </div>
         </div>
         <div class="kpi-card bor">
           <div class="kpi-title">Net Borrowing (Deficit)</div>
           <div class="kpi-main">
             <span id="kpi-bor">€118.7B</span>
-            <span class="kpi-sub" id="kpi-bor-delta">2027 Draft: €118.7B</span>
+            <span class="kpi-sub" id="kpi-bor-delta">€0.0B</span>
           </div>
         </div>
         <div class="kpi-card del">
           <div class="kpi-title">Cumulative Balance Delta</div>
           <div class="kpi-main">
             <span id="kpi-net-delta">€0.0B</span>
-            <span class="kpi-sub" id="kpi-status-label">Baseline State</span>
           </div>
         </div>
       </section>
@@ -1875,7 +1874,7 @@
           <!-- Right Bar: Expenditures & Allocations -->
           <div class="bar-column-card">
             <div class="bar-col-header">
-              <span class="bar-col-title" id="exp-bar-title">Federal Expenditures (2027 Einzelpläne)</span>
+              <span class="bar-col-title" id="exp-bar-title">Federal Expenditures (2027 Budget Chapters)</span>
               <span class="bar-col-total" id="exp-bar-total">€555.4B</span>
             </div>
             <div class="bar-And-legend">
@@ -1944,11 +1943,11 @@
       DE: {
         toolbarTitle: "Federal Budget 2027",
         baselinePill: "Government Draft (Baseline)",
-        expBarTitle: "Federal Expenditures (2027 Einzelpläne)",
-        expSectionHeader: "Core Budget Expenditures (2027 Einzelpläne)",
+        expBarTitle: "Federal Expenditures (2027 Budget Chapters)",
+        expSectionHeader: "Core Budget Expenditures (2027 Budget Chapters)",
         tableTitle: "Before / After Line-Item Comparison (Germany 2027)",
         draftColLabel: "2027 Gov. Draft",
-        welcomeTitle: "2027 Federal Budget Baseline Loaded (Regierungsentwurf 2027)",
+        welcomeTitle: "2027 Federal Budget Baseline Loaded (Government Draft)",
         welcomeDesc: "Core expenditures total <strong>€555.4B</strong> against <strong>€436.7B</strong> in non-credit revenues, leaving a net borrowing requirement of <strong>€118.7B</strong>.",
         emptyReformsMsg: "Your active budget is currently identical to the official 2027 German Government Draft baseline (€555.4B expenditures, €118.7B net borrowing requirement).",
       },
@@ -2084,29 +2083,26 @@
       // Update KPI Strip
       document.getElementById("kpi-rev").innerText = `€${currSum.total_revenue_bn.toFixed(1)}B`;
       const revDiff = currSum.total_revenue_bn - baseRef.total_revenue_bn;
-      document.getElementById("kpi-rev-delta").innerText =
-        Math.abs(revDiff) > 0.01 ? `${formatSignedBn(revDiff)} vs. 2027 Draft` : `2027 Draft: €${baseRef.total_revenue_bn.toFixed(1)}B`;
+      const revDeltaEl = document.getElementById("kpi-rev-delta");
+      revDeltaEl.innerText = Math.abs(revDiff) > 0.01 ? formatSignedBn(revDiff) : "€0.0B";
+      revDeltaEl.className = "kpi-sub " + (Math.abs(revDiff) < 0.01 ? "" : revDiff > 0 ? "val-pos" : "val-neg");
 
       document.getElementById("kpi-exp").innerText = `€${currSum.total_expenditure_bn.toFixed(1)}B`;
       const expDiff = currSum.total_expenditure_bn - baseRef.total_expenditure_bn;
-      document.getElementById("kpi-exp-delta").innerText =
-        Math.abs(expDiff) > 0.01 ? `${formatSignedBn(expDiff)} vs. 2027 Draft` : `2027 Draft: €${baseRef.total_expenditure_bn.toFixed(1)}B`;
+      const expDeltaEl = document.getElementById("kpi-exp-delta");
+      expDeltaEl.innerText = Math.abs(expDiff) > 0.01 ? formatSignedBn(expDiff) : "€0.0B";
+      expDeltaEl.className = "kpi-sub " + (Math.abs(expDiff) < 0.01 ? "" : expDiff < 0 ? "val-pos" : "val-neg");
 
       document.getElementById("kpi-bor").innerText = `€${currSum.net_borrowing_requirement_bn.toFixed(1)}B`;
       const borDiff = currSum.net_borrowing_requirement_bn - baseRef.net_borrowing_requirement_bn;
-      document.getElementById("kpi-bor-delta").innerText =
-        Math.abs(borDiff) > 0.01 ? `${formatSignedBn(borDiff)} vs. 2027 Draft` : `2027 Draft: €${baseRef.net_borrowing_requirement_bn.toFixed(1)}B`;
+      const borDeltaEl = document.getElementById("kpi-bor-delta");
+      borDeltaEl.innerText = Math.abs(borDiff) > 0.01 ? formatSignedBn(borDiff) : "€0.0B";
+      borDeltaEl.className = "kpi-sub " + (Math.abs(borDiff) < 0.01 ? "" : borDiff < 0 ? "val-pos" : "val-neg");
 
       const balDiff = currSum.fiscal_balance_bn - baseRef.fiscal_balance_bn;
       const netDeltaEl = document.getElementById("kpi-net-delta");
-      netDeltaEl.innerText = formatSignedBn(balDiff);
+      netDeltaEl.innerText = Math.abs(balDiff) > 0.01 ? formatSignedBn(balDiff) : "€0.0B";
       netDeltaEl.className = Math.abs(balDiff) < 0.01 ? "val-neutral" : balDiff > 0 ? "val-pos" : "val-neg";
-
-      document.getElementById("kpi-status-label").innerText = isPreview
-        ? "Previewing Proposal"
-        : currentAppliedProposals.length > 0
-        ? `${currentAppliedProposals.length} Reform(s) Active`
-        : "2027 Draft Baseline";
 
       const appliedCount = currentAppliedProposals.length;
       const badgeEl = document.getElementById("applied-badge");
@@ -3302,7 +3298,7 @@
         package_title: "GovSim 2027 Fiscal Reform Package",
         version: "1.0.0",
         exported_at: new Date().toISOString(),
-        baseline_reference: "German Federal Budget 2027 — Government Draft (Regierungsentwurf 2027, BT-Drs. 21/7300)",
+        baseline_reference: "German Federal Budget 2027 — Official Government Draft",
         fiscal_year: 2027,
         country_code: "DE",
         applied_reforms_count: currentAppliedProposals.length,
@@ -4304,7 +4300,7 @@
         <form onsubmit="handleSaveScenarioSubmit(event)">
           <div class="auth-form-group">
             <label class="auth-form-label">Scenario Title</label>
-            <input type="text" id="save-scenario-title" class="auth-input" placeholder="e.g. Mittelstandsentlastung & Rail 2027" required />
+            <input type="text" id="save-scenario-title" class="auth-input" placeholder="e.g. SME Tax Relief &amp; Rail 2027" required />
           </div>
           <div class="auth-form-group">
             <label class="auth-form-label">Description / Working Notes (Optional)</label>
@@ -4503,7 +4499,7 @@
             <span class="calc-domain-tag" id="modal-reform-count-tag">0 Active</span>
           </div>
           <div class="modal-header-sub">
-            Sequence of policy interventions modifying the 2027 Federal Budget Draft (BT-Drs. 21/7300)
+            Sequence of policy interventions modifying the 2027 Budget Baseline
           </div>
         </div>
         <div class="modal-header-actions">
