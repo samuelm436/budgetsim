@@ -1456,7 +1456,6 @@ async function registerUserInKeycloak(email: string, name: string, password: str
 /**
  * GET /api/auth/keycloak/login
  * Initiates the standard OpenID Connect authorization code redirect to Keycloak.
- * Supports ?idp=google and ?idp=apple for direct social login forwarding.
  */
 server.get<{ Querystring: { idp?: string } }>("/api/auth/keycloak/login", async (request, reply) => {
   const host = request.headers.host || "localhost:3000";
@@ -1472,17 +1471,6 @@ server.get<{ Querystring: { idp?: string } }>("/api/auth/keycloak/login", async 
   }
 
   return reply.redirect(authUrl);
-});
-
-/**
- * Direct aliases for Google & Apple OIDC redirects via Keycloak
- */
-server.get("/api/auth/login/google", async (_request, reply) => {
-  return reply.redirect("/api/auth/keycloak/login?idp=google");
-});
-
-server.get("/api/auth/login/apple", async (_request, reply) => {
-  return reply.redirect("/api/auth/keycloak/login?idp=apple");
 });
 
 /**
@@ -1586,7 +1574,7 @@ server.get("/api/auth/keycloak/status", async (_request: FastifyRequest, reply: 
 });
 
 // ============================================================================
-// User Authentication & Identity Endpoints (Keycloak / Google / Apple / Local)
+// User Authentication & Identity Endpoints (Keycloak / Local)
 // ============================================================================
 
 /**
@@ -1720,19 +1708,19 @@ server.post("/api/auth/login", async (request: FastifyRequest, reply: FastifyRep
 
 /**
  * POST /api/auth/social
- * Handles federated authentication (Keycloak SSO, Google, Apple ID tokens).
+ * Handles federated authentication (Keycloak SSO).
  * Automatically provisions or links the user account in SQLite.
  */
 server.post("/api/auth/social", async (request: FastifyRequest, reply: FastifyReply) => {
   const body = (request.body as Record<string, unknown>) || {};
-  const provider = body.provider as "keycloak" | "google" | "apple";
+  const provider = body.provider as "keycloak";
   const email = typeof body.email === "string" ? body.email.trim() : "";
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const providerId = (body.providerId as string) || (body.sub as string) || `prov_${Date.now()}`;
   const tier = (body.tier as UserTier) || "free";
 
-  if (!provider || !["keycloak", "google", "apple"].includes(provider)) {
-    throw new GatewayHttpError(400, "INVALID_PROVIDER", "Provider must be 'keycloak', 'google', or 'apple'.");
+  if (!provider || provider !== "keycloak") {
+    throw new GatewayHttpError(400, "INVALID_PROVIDER", "Provider must be 'keycloak'.");
   }
   if (!email || !email.includes("@")) {
     throw new GatewayHttpError(400, "INVALID_EMAIL", "A valid email is required from the OAuth provider.");
