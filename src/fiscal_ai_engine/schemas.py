@@ -294,9 +294,9 @@ class SimulationRequest(BaseModel):
         max_length=150000,
         description="Freeform natural language policy proposal written by the user.",
     )
-    country_code: Literal["DE"] = Field(
+    country_code: Literal["DE", "ES"] = Field(
         default="DE",
-        description="ISO 3166-1 alpha-2 country code for the baseline fiscal dataset.",
+        description="ISO 3166-1 alpha-2 country code for the baseline fiscal dataset (DE or ES).",
     )
     fiscal_year: int = Field(
         default=2027,
@@ -669,6 +669,10 @@ class MacroAssessmentCritiqueSchema(BaseModel):
 class MacroAssessmentRequest(BaseModel):
     """Request payload to critically assess the active reform package."""
 
+    country_code: Literal["DE", "ES"] = Field(
+        default="DE",
+        description="ISO country code of the active budget baseline.",
+    )
     fiscal_year: int = Field(default=2027)
     applied_proposals: List[Dict[str, Any]] = Field(default_factory=list)
     active_summary: Optional[FiscalSummary] = None

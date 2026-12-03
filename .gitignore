@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+src/.env
+src/.env.*
+!src/.env.example
 
 # Local SQLite Database Files
 *.sqlite3
@@ -10,13 +13,18 @@
 data/*.sqlite3*
 data/keycloak_postgres/
 !data/.gitkeep
+src/data/*.sqlite3*
+src/data/keycloak_postgres/
+!src/data/.gitkeep
 
 # Python virtual environment & cache
 .venv/
+src/.venv/
 venv/
 env/
 ENV/
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
 *.so
@@ -26,8 +34,11 @@ dist/
 
 # Node.js dependencies & builds
 node_modules/
+**/node_modules/
 gateway_service/node_modules/
 gateway_service/dist/
+src/gateway_service/node_modules/
+src/gateway_service/dist/
 dist/
 npm-debug.log*
 yarn-debug.log*
@@ -46,4 +57,5 @@ Thumbs.db
 
 # Keycloak downloaded server binary
 keycloak/keycloak-*/
+src/keycloak/keycloak-*/
 *.zip

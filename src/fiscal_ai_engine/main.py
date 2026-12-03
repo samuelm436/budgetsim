@@ -15,11 +15,12 @@ from datetime import datetime
 import io
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import docx
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 import pypdf
 from pydantic import BaseModel
@@ -34,9 +35,20 @@ from .schemas import (
     SimulationRequest,
     SimulationResult,
 )
-from .simulator import GERMANY_2027_DRAFT_BASELINE, FiscalSimulator
+from .simulator import (
+    BASELINE_METADATA,
+    BASELINES_BY_COUNTRY,
+    GERMANY_2027_DRAFT_BASELINE,
+    SPAIN_2027_ESTIMATED_BASELINE,
+    FiscalSimulator,
+)
 
-load_dotenv()
+# Load .env from current working directory, project root, or parent folder when organized under src/
+_BASE_DIR = Path(__file__).resolve().parent
+for _env_candidate in (Path.cwd() / ".env", _BASE_DIR.parent / ".env", _BASE_DIR.parent.parent / ".env"):
+    if _env_candidate.exists():
+        load_dotenv(dotenv_path=_env_candidate, override=False)
+load_dotenv(override=False)
 
 logger = logging.getLogger("fiscal_ai_engine")
 logging.basicConfig(
@@ -45,30 +57,7 @@ logging.basicConfig(
 )
 
 
-SYSTEM_EXTRACTION_INSTRUCTION = """You are the Chief Fiscal Economist AI for GovSim AI.
-Speed & Precision Directive: Be decisive, mathematically exact, and institutional. All outputs must be in crisp English.
-
-Baseline Reference: German Federal Budget 2027 Draft (Regierungsentwurf 2027, BT-Drs. 21/7300):
-- Total Core Expenditures: €555.4B | Total Non-Credit Revenues: €436.7B | Net Borrowing (Deficit): €118.7B | 68.8M adults.
-
-Revenue Categories (Federal Share):
-- `income_and_wealth_taxes` (€162.4B) — Wage Tax, Assessed Income Tax, Solidarity Surcharge, Capital Withholding Tax
-- `value_added_and_consumption_taxes` (€146.8B) — Federal share of VAT (Umsatzsteuer) & Import VAT
-- `corporate_and_business_taxes` (€44.2B) — Corporate Tax (Körperschaftsteuer) & Trade Tax federal share
-- `energy_and_environmental_taxes` (€45.2B) — Energy Tax, Electricity Tax, Aviation, Tobacco & Insurance Taxes
-- `non_tax_and_other_revenues` (€38.1B) — Bundesbank profit, CO2/Tolls, administrative fees & EU inflows
-
-Expenditure Categories (2027 Einzelpläne):
-- `labor_and_social_affairs_ep11` (€201.5B) — BMAS: Statutory Pensions (~€133B), Citizen's Benefit (Bürgergeld), Basic Security
-- `defense_and_security_ep14` (€109.7B) — BMVg: Federal Armed Forces (Bundeswehr), Military Procurement & NATO capabilities
-- `federal_debt_interest_ep32` (€43.6B) — Bundesschuld: Federal Debt Service & Interest
-- `transport_and_digital_ep12` (€26.4B) — BMV: Rail Infrastructure, Roads, Waterways & Digital Connectivity
-- `research_tech_and_aerospace_ep30` (€22.0B) — BMFTR: Science, Universities, AI, Innovation, Space & Future Technologies
-- `family_education_and_youth_ep17` (€15.5B) — BMBFSFJ: Child Benefits, Parental Allowance (Elterngeld), Youth & Education
-- `economic_affairs_energy_climate_ep09_16` (€8.3B) — BMWE & BMUKN: Economic Transformation, Energy Grids & Climate Actions
-- `general_financial_admin_and_other` (€128.4B) — EP 60, 06, 08, 15, 23: General Financial Administration, Health, Interior, Development Aid (BMZ €9.5B), Subsidies & Reserves
-
-================================================================================
+_SHARED_CORE_DIRECTIVES = """================================================================================
 CRITICAL DIRECTIVE 1: ZERO DOUBLE-COUNTING & NO PHANTOM FINANCING
 ================================================================================
 1. FINANCING CUTS ARE EXPENDITURE REDUCTIONS, NEVER REVENUES:
@@ -97,16 +86,87 @@ CRITICAL DIRECTIVE 1: ZERO DOUBLE-COUNTING & NO PHANTOM FINANCING
 CRITICAL DIRECTIVE 2: EXHAUSTIVE EXTRACTION (NO NEGLECTED PARTS)
 ================================================================================
 1. In `deconstruction_ledger.raw_measures_extracted`:
-   You MUST enumerate EVERY single fiscal pillar, spending allocation, tax modification, social security reform, sub-federal shift, and subsidy reduction present in the user prompt or uploaded document.
+   You MUST enumerate EVERY single fiscal pillar, spending allocation, tax modification, social security reform, sub-federal/regional shift, and subsidy reduction present in the user prompt or uploaded document.
    Do NOT sample, do NOT pick favorites, and do NOT truncate.
 2. In `deconstruction_ledger.accounting_validation_audit`:
    Audit each measure to verify:
    a) Every fiscal measure in `raw_measures_extracted` is accounted for in `parameters.budget_modifications` (do NOT create dummy `0.0` entries in `budget_modifications` for purely non-fiscal regulatory clauses; instead, consolidate fiscal measures into non-zero `budget_modifications`).
    b) No spending cuts are entered as revenues.
    c) All measures from the input are covered (`all_measures_covered: true`).
-3. Use `parameters.budget_modifications` as the primary authoritative vehicle for all revenue and expenditure adjustments (leave `transfer_formula` as null and `tax_bracket_shifts` as empty `[]` when `budget_modifications` already models the full income tax and transfer deltas, to avoid duplicate evaluation).
+3. Use `parameters.budget_modifications` as the primary authoritative vehicle for all revenue and expenditure adjustments (leave `transfer_formula` as null and `tax_bracket_shifts` as empty `[]` when `budget_modifications` already models the full income tax and transfer deltas, to avoid duplicate evaluation)."""
+
+_DE_SYSTEM_HEADER = """You are the Chief Fiscal Economist AI for GovSim AI.
+Speed & Precision Directive: Be decisive, mathematically exact, and institutional. All outputs must be in crisp English.
+
+Baseline Reference: German Federal Budget 2027 Draft (Regierungsentwurf 2027, BT-Drs. 21/7300):
+- Total Core Expenditures: €555.4B | Total Non-Credit Revenues: €436.7B | Net Borrowing (Deficit): €118.7B | 68.8M adults.
+
+Revenue Categories (Federal Share):
+- `income_and_wealth_taxes` (€162.4B) — Wage Tax, Assessed Income Tax, Solidarity Surcharge, Capital Withholding Tax
+- `value_added_and_consumption_taxes` (€146.8B) — Federal share of VAT (Umsatzsteuer) & Import VAT
+- `corporate_and_business_taxes` (€44.2B) — Corporate Tax (Körperschaftsteuer) & Trade Tax federal share
+- `energy_and_environmental_taxes` (€45.2B) — Energy Tax, Electricity Tax, Aviation, Tobacco & Insurance Taxes
+- `non_tax_and_other_revenues` (€38.1B) — Bundesbank profit, CO2/Tolls, administrative fees & EU inflows
+
+Expenditure Categories (2027 Einzelpläne):
+- `labor_and_social_affairs_ep11` (€201.5B) — BMAS: Statutory Pensions (~€133B), Citizen's Benefit (Bürgergeld), Basic Security
+- `defense_and_security_ep14` (€109.7B) — BMVg: Federal Armed Forces (Bundeswehr), Military Procurement & NATO capabilities
+- `federal_debt_interest_ep32` (€43.6B) — Bundesschuld: Federal Debt Service & Interest
+- `transport_and_digital_ep12` (€26.4B) — BMV: Rail Infrastructure, Roads, Waterways & Digital Connectivity
+- `research_tech_and_aerospace_ep30` (€22.0B) — BMFTR: Science, Universities, AI, Innovation, Space & Future Technologies
+- `family_education_and_youth_ep17` (€15.5B) — BMBFSFJ: Child Benefits, Parental Allowance (Elterngeld), Youth & Education
+- `economic_affairs_energy_climate_ep09_16` (€8.3B) — BMWE & BMUKN: Economic Transformation, Energy Grids & Climate Actions
+- `general_financial_admin_and_other` (€128.4B) — EP 60, 06, 08, 15, 23: General Financial Administration, Health, Interior, Development Aid (BMZ €9.5B), Subsidies & Reserves
+"""
+
+_ES_SYSTEM_HEADER = """You are the Chief Fiscal Economist AI for GovSim AI.
+Speed & Precision Directive: Be decisive, mathematically exact, and institutional. All outputs must be in crisp English.
+
+Baseline Reference: Spanish State & Consolidated Social Security Budget 2027 Estimated Projection (PGE 2027 Est., Ministerio de Hacienda / AIReF Trajectory):
+- Total Consolidated Expenditures: €496.0B | Total Non-Credit Revenues: €451.5B | Net Borrowing (Deficit): €44.5B (~2.57% of ~€1,730B projected 2027 GDP) | 40.8M adults.
+
+Revenue Categories (Consolidated State & Social Security):
+- `social_security_contributions_es` (€184.5B) — Social Security Payroll Contributions (Cotizaciones Sociales TGSS & MEI)
+- `income_and_wealth_taxes` (€76.8B) — Personal Income Tax — State Share (IRPF, 50% shared with CC.AA.) & Solidarity Wealth levies
+- `value_added_and_consumption_taxes` (€54.2B) — VAT — State Share (IVA, 50% shared with CC.AA.)
+- `corporate_and_business_taxes` (€44.5B) — Corporate Income Tax (Impuesto de Sociedades, 100% State)
+- `energy_and_environmental_taxes` (€15.5B) — Excise & Environmental Taxes — State Share (Impuestos Especiales, 42% State / 58% CC.AA. on hydro/alcohol/tobacco, 100% electricity/emissions)
+- `non_tax_and_other_revenues` (€76.0B) — State Non-Tax Revenues, Fees, SOE Dividends & EU Recovery/Cohesion Transfers
+
+Expenditure Categories (PGE 2027 Est.):
+- `pensions_and_social_security_es` (€218.6B) — Contributory & Non-Contributory Pensions, INSS & Social Security Protection
+- `regional_and_local_transfers_es` (€74.2B) — Transfers to Autonomous Communities & Local Entities (Sistema de Financiación Autonómica / CC.AA.)
+- `public_debt_interest_es` (€42.5B) — Public Debt Service & Interest (Sección 06 Deuda Pública)
+- `unemployment_and_labor_es` (€28.4B) — Unemployment Benefits & Active Labor Market Programs (SEPE)
+- `defense_and_interior_es` (€34.8B) — Ministry of Defense (NATO commitments) & Interior Security Forces
+- `infrastructure_and_mobility_es` (€22.6B) — MITMA: Rail, Ports, Roads, Housing & Digital Transformation
+- `research_education_and_health_es` (€24.5B) — Science, Universities, Scholarships & Central Health Co-Financing
+- `general_admin_and_other_es` (€50.4B) — General State Administration, Agriculture, Energy Subsidies & Reserves
+"""
+
+_ES_FEDERALISM_AND_ANTIBIAS = """================================================================================
+CRITICAL DIRECTIVE 3: COMPREHENSIVE REFORMS, CC.AA. & SOCIAL SECURITY INTEGRATION (SPAIN)
+================================================================================
+1. NEVER ASSIGN `0.0` TO REGIONAL (CC.AA.) OR SOCIAL SECURITY REFORMS:
+   - Spain's consolidated baseline explicitly includes Social Security (`social_security_contributions_es`, `pensions_and_social_security_es`, `unemployment_and_labor_es`) AND transfers to Autonomous Communities (`regional_and_local_transfers_es`).
+   - Standard Spanish Attribution Rules (LOFCA & Sistema de Financiación Autonómica):
+     * IRPF (`income_and_wealth_taxes`): 50% State / 50% CC.AA. (except forral regimes Basque Country/Navarre). If a nationwide IRPF change is proposed, apply ~50% directly to `income_and_wealth_taxes` OR adjust `regional_and_local_transfers_es` via SFA transfers if the State compensates CC.AA.
+     * IVA (`value_added_and_consumption_taxes`): 50% State / 50% CC.AA.
+     * Corporate Income Tax (`corporate_and_business_taxes`): 100% State.
+     * Social Security Cotizaciones & Pensions (`social_security_contributions_es`, `pensions_and_social_security_es`): 100% captured in the consolidated baseline!
+     * Nominal 2027 Spanish GDP benchmark: ~€1,730B (1% of GDP ≈ €17.3B). ~21M employed workers, ~10.4M contributory pensions.
 
 ================================================================================
+CRITICAL DIRECTIVE 4: INDEPENDENT ECONOMETRIC CRITICAL THINKING (ALWAYS THINK YOURSELF)
+================================================================================
+1. NEVER BLINDLY COPY AUTHOR-CLAIMED OUTCOMES OR DEFICIT NUMBERS:
+   - Independently calculate realistic Year-1 (2027) fiscal impacts using Spanish empirical benchmarks (~€1,730B GDP, €184.5B SS contributions, €218.6B pensions, €44.5B deficit).
+   - Account for CPI pension indexation inertia, MEI contribution elasticity, behavioral realization haircuts on wealth/inheritance/corporate tax hikes, and avoidance of phantom subsidy revenue double-counting.
+   - Enter YOUR independent econometric estimates into `parameters.budget_modifications` and explain any discrepancy with document claims in `chat_feedback`.
+
+Respond strictly in valid JSON complying with the schema."""
+
+_DE_FEDERALISM_AND_ANTIBIAS = """================================================================================
 CRITICAL DIRECTIVE 3: COMPREHENSIVE REFORM PACKAGES & MULTI-LEVEL / SOCIAL SECURITY INTEGRATION
 ================================================================================
 1. MODEL COMPLEX SYSTEMIC TRANSFORMATIONS ACROSS ALL LEVELS OF PUBLIC FINANCE:
@@ -163,15 +223,35 @@ CRITICAL DIRECTIVE 4: INDEPENDENT ECONOMETRIC CRITICAL THINKING (ANTI-BIAS MANDA
 Respond strictly in valid JSON complying with the schema."""
 
 
-MACRO_AUDIT_INSTRUCTION = """You are an Independent Senior Fiscal Economist and Macroeconomic Auditor.
-Assess the reform package on the German Federal Budget and the broader German economy (including Länder, Kommunen, and Social Security funds). Be sharp, analytically rigorous, and completely independent — never parrot the reform author's self-serving claims; always think for yourself.
+def build_system_extraction_instruction(country_code: str = "DE") -> str:
+    """Return country-calibrated extraction prompt with canonical baseline categories and econometric safeguards."""
+    cc = (country_code or "DE").upper()
+    if cc == "ES":
+        return f"{_ES_SYSTEM_HEADER}\n{_SHARED_CORE_DIRECTIVES}\n\n{_ES_FEDERALISM_AND_ANTIBIAS}"
+    return f"{_DE_SYSTEM_HEADER}\n{_SHARED_CORE_DIRECTIVES}\n\n{_DE_FEDERALISM_AND_ANTIBIAS}"
+
+
+def build_macro_audit_instruction(country_code: str = "DE") -> str:
+    """Return country-calibrated senior macroeconomic auditor system instruction."""
+    cc = (country_code or "DE").upper()
+    scope_desc = (
+        "Spanish Consolidated State & Social Security Budget (PGE 2027 Est.) and broader Spanish economy (including CC.AA., local entities, INSS, and SEPE)"
+        if cc == "ES"
+        else "German Federal Budget and the broader German economy (including Länder, Kommunen, and Social Security funds)"
+    )
+    return f"""You are an Independent Senior Fiscal Economist and Macroeconomic Auditor.
+Assess the reform package on the {scope_desc}. Be sharp, analytically rigorous, and completely independent — never parrot the reform author's self-serving claims; always think for yourself.
 
 Core Principles:
 1. Zero-Base Accounting Integrity: Sum ONLY surviving/new components (abolished components strictly 0). Never add replacement levies on top of pre-reform baselines.
-2. Multi-Level & Social Security Transmission: Explicitly evaluate impacts across the Federal Budget, Länder/Kommunen (KdU relief, local taxes, Konnexität), and Social Security (RV/ALV abolition or rate shifts, GKV/PV self-financing stability, employer labor cost wedge).
-3. Independent Econometric Critique: Audit labor supply incentives (marginal tax-and-transfer withdrawal rates), capital formation (reinvestment tax rates vs. inheritance/capital levies), disposable household purchasing power, and realistic fiscal deficits (exposing any optimistic revenue assumptions or NIT phase-out gaps).
+2. Multi-Level & Social Security Transmission: Explicitly evaluate impacts across the Central Budget, Regional/Local Tiers, and Social Security funds (pension sustainability, employer labor cost wedge, health/unemployment balance).
+3. Independent Econometric Critique: Audit labor supply incentives (marginal tax-and-transfer withdrawal rates), capital formation, disposable household purchasing power, and realistic fiscal deficits.
 4. Length: Keep `executive_critique` strictly to 2-3 concise, high-level sentences. Keep each factor to 1 sentence.
 Output strictly valid JSON complying with the requested schema."""
+
+
+SYSTEM_EXTRACTION_INSTRUCTION = build_system_extraction_instruction("DE")
+MACRO_AUDIT_INSTRUCTION = build_macro_audit_instruction("DE")
 
 
 def _openai_chat_kwargs(
@@ -235,10 +315,18 @@ class UnifiedPolicyExtractor:
         self,
         raw_prompt: str,
         current_baseline: Optional[FiscalSummary] = None,
+        country_code: str = "DE",
     ) -> str:
-        cur_exp = current_baseline.total_expenditure_bn if current_baseline else 555.4
-        cur_rev = current_baseline.total_revenue_bn if current_baseline else 436.7
-        cur_bor = current_baseline.net_borrowing_requirement_bn if current_baseline else 118.7
+        cc = (country_code or "DE").upper()
+        base_obj = BASELINES_BY_COUNTRY.get(cc, GERMANY_2027_DRAFT_BASELINE)
+        default_exp = round(sum(base_obj.expenditures_bn.values()), 1)
+        default_rev = round(sum(base_obj.revenues_bn.values()), 1)
+        default_bor = round(max(0.0, default_exp - default_rev), 1)
+        country_label = "Spanish Consolidated State & Social Security Budget (PGE 2027 Est.)" if cc == "ES" else "German Federal Budget (Regierungsentwurf 2027)"
+
+        cur_exp = current_baseline.total_expenditure_bn if current_baseline else default_exp
+        cur_rev = current_baseline.total_revenue_bn if current_baseline else default_rev
+        cur_bor = current_baseline.net_borrowing_requirement_bn if current_baseline else default_bor
 
         rev_lines = ""
         exp_lines = ""
@@ -250,14 +338,20 @@ class UnifiedPolicyExtractor:
                 f"  - `{k}`: €{v:.1f}B" for k, v in current_baseline.expenditure_breakdown_bn.items()
             )
 
-        context_str = f"""CURRENT ACTIVE BUDGET STATE (Prior to Applying This Proposal):
+        context_str = f"""CURRENT ACTIVE BUDGET STATE (Prior to Applying This Proposal — {country_label}):
 - Total Core Expenditures: €{cur_exp:.1f}B
 - Total Non-Credit Revenues: €{cur_rev:.1f}B
 - Net Borrowing Requirement (Deficit): €{cur_bor:.1f}B"""
         if rev_lines and exp_lines:
             context_str += f"""\nActive Revenues:\n{rev_lines}\nActive Expenditures:\n{exp_lines}"""
 
-        return f"""Analyze and model the following policy proposal against the German Federal Budget.
+        level_directive = (
+            "2. REGIONAL (CC.AA.) & SOCIAL SECURITY (INSS/TGSS/SEPE) INTEGRATION: Never set a fiscal measure to `0.0` just because it targets Social Security or Autonomous Communities! Map impacts into canonical Spanish revenue/expenditure categories (`social_security_contributions_es`, `pensions_and_social_security_es`, `regional_and_local_transfers_es`, `income_and_wealth_taxes`, `value_added_and_consumption_taxes`, `corporate_and_business_taxes`, etc.) via Spanish LOFCA / SFA attribution rules and omit purely non-fiscal regulatory clauses from `budget_modifications`."
+            if cc == "ES"
+            else "2. SUB-FEDERAL (LÄNDER/KOMMUNEN) & SOCIAL SECURITY (RV/ALV/GKV) INTEGRATION: Never set a fiscal measure to `0.0` just because it targets Social Security or Länder/Kommunen! When a reform integrates RV/ALV into the tax-transfer system, alters GKV/PV financing, relieves Kommunen of KdU/Pflege via a federal NES-Sockel, or modifies inheritance/corporate/property/income taxes across levels, model the consolidated fiscal flows across the canonical revenue and expenditure categories via Vertical Fiscal Equalization (*Finanzausgleich* & *Konnexität*) and omit purely non-fiscal regulatory clauses from `budget_modifications`."
+        )
+
+        return f"""Analyze and model the following policy proposal against the {country_label}.
 
 {context_str}
 
@@ -267,11 +361,11 @@ USER POLICY PROPOSAL / LEGISLATIVE REFORM PACKAGE:
 \"\"\"
 
 EXECUTION DIRECTIVES:
-1. EXHAUSTIVE DECONSTRUCTION: Enumerate EVERY distinct fiscal pillar, social security reform, sub-federal shift, and policy measure into `deconstruction_ledger.raw_measures_extracted`. Do not omit or truncate any part.
-2. SUB-FEDERAL (LÄNDER/KOMMUNEN) & SOCIAL SECURITY (RV/ALV/GKV) INTEGRATION: Never set a fiscal measure to `0.0` just because it targets Social Security or Länder/Kommunen! When a reform integrates RV/ALV into the tax-transfer system, alters GKV/PV financing, relieves Kommunen of KdU/Pflege via a federal NES-Sockel, or modifies inheritance/corporate/property/income taxes across levels, model the consolidated fiscal flows across the canonical revenue and expenditure categories via Vertical Fiscal Equalization (*Finanzausgleich* & *Konnexität*) and omit purely non-fiscal regulatory clauses from `budget_modifications`.
-3. INDEPENDENT ECONOMETRIC THINKING (ZERO AUTHOR BIAS): Always think for yourself! Never blindly copy the author's claimed revenue, cost, or deficit numbers (such as -€147.1B start-year deficit, +€42B Year-5 surplus, €48B inheritance tax despite €2M allowances and 20-year corporate deferrals, €40B subsidy revenue, or +€16.5B health fund surplus). Independently verify Negative Income Tax (NES) break-even tax-credit costs across all earners, apply realistic behavioral/deferral haircuts, and put YOUR independent estimates into `parameters.budget_modifications` (leaving `transfer_formula` null and `tax_bracket_shifts` empty `[]` when `budget_modifications` models them).
+1. EXHAUSTIVE DECONSTRUCTION: Enumerate EVERY distinct fiscal pillar, social security reform, sub-federal/regional shift, and policy measure into `deconstruction_ledger.raw_measures_extracted`. Do not omit or truncate any part.
+{level_directive}
+3. INDEPENDENT ECONOMETRIC THINKING (ZERO AUTHOR BIAS): Always think for yourself! Never blindly copy the author's claimed revenue, cost, or deficit numbers. Independently verify break-even tax credits, behavioral/deferral haircuts, and subsidy-cut classification, and put YOUR independent estimates into `parameters.budget_modifications` (leaving `transfer_formula` null and `tax_bracket_shifts` empty `[]` when `budget_modifications` models them).
 4. ACCOUNTING INTEGRITY: Certify in `deconstruction_ledger.accounting_validation_audit` that spending cuts are strictly modeled as expenditure reductions (never phantom revenues), no measure is double-counted, and explain where your independent econometric estimates correct the author's stated figures.
-5. EXECUTIVE FEEDBACK: Provide a sharp, authoritative 2-4 sentence institutional executive assessment in `chat_feedback` explaining the package's multi-level/social-security structure, contrasting the document's claimed balance with your independent econometric calculation, and stating the net impact on the 2027 budget baseline."""
+5. EXECUTIVE FEEDBACK: Provide a sharp, authoritative 2-4 sentence institutional executive assessment in `chat_feedback` explaining the package's multi-level/social-security structure, contrasting any claimed balance with your independent econometric calculation, and stating the net impact on the 2027 budget baseline (€{default_bor:.1f}B deficit baseline)."""
 
     def extract_policy(
         self,
@@ -280,6 +374,7 @@ EXECUTION DIRECTIVES:
         reasoning_effort: str = "low",
         current_baseline: Optional[FiscalSummary] = None,
         model_override: Optional[str] = None,
+        country_code: str = "DE",
     ) -> Tuple[PolicyExtractionSchema, str, List[GroundingCitation]]:
         """Extract structured policy parameters via the active LLM provider or model override."""
         active_model = model_override or self.model_name
@@ -290,6 +385,7 @@ EXECUTION DIRECTIVES:
                 enable_search_grounding,
                 current_baseline=current_baseline,
                 model_name=active_model,
+                country_code=country_code,
             )
         else:
             return self._extract_via_openai(
@@ -298,6 +394,7 @@ EXECUTION DIRECTIVES:
                 reasoning_effort,
                 current_baseline=current_baseline,
                 model_name=active_model,
+                country_code=country_code,
             )
 
     def _extract_via_openai(
@@ -307,12 +404,14 @@ EXECUTION DIRECTIVES:
         reasoning_effort: str = "low",
         current_baseline: Optional[FiscalSummary] = None,
         model_name: Optional[str] = None,
+        country_code: str = "DE",
     ) -> Tuple[PolicyExtractionSchema, str, List[GroundingCitation]]:
         """Extract policy using OpenAI model (e.g. GPT-6.1-Terra, GPT-6-Luna). Supports live OpenAI web search."""
         import json
         from openai import OpenAI
 
         active_model = model_name or self.model_name
+        system_instruction = build_system_extraction_instruction(country_code)
         api_key = self.openai_api_key or os.getenv("OPENAI_API_KEY")
         if not api_key:
             raise ValueError(
@@ -322,7 +421,7 @@ EXECUTION DIRECTIVES:
 
         client = OpenAI(api_key=api_key, base_url=self.openai_base_url)
         effort = reasoning_effort if reasoning_effort in ("low", "medium", "high") else "low"
-        user_prompt = self._build_user_turn_prompt(raw_prompt, current_baseline)
+        user_prompt = self._build_user_turn_prompt(raw_prompt, current_baseline, country_code=country_code)
 
         # 1. Live Web Search via OpenAI Responses API (web_search)
         if enable_search_grounding:
@@ -332,7 +431,7 @@ EXECUTION DIRECTIVES:
                     model=active_model,
                     input=user_prompt,
                     instructions=(
-                        SYSTEM_EXTRACTION_INSTRUCTION
+                        system_instruction
                         + f"\n\nCRITICAL: Respond ONLY with a valid JSON object complying exactly with this schema:\n{schema_json}"
                     ),
                     tools=[{"type": "web_search_preview"}],
@@ -386,7 +485,7 @@ EXECUTION DIRECTIVES:
             completion = client.beta.chat.completions.parse(
                 model=active_model,
                 messages=[
-                    {"role": "system", "content": SYSTEM_EXTRACTION_INSTRUCTION},
+                    {"role": "system", "content": system_instruction},
                     {"role": "user", "content": user_prompt},
                 ],
                 response_format=PolicyExtractionSchema,
@@ -404,7 +503,7 @@ EXECUTION DIRECTIVES:
                     completion = client.beta.chat.completions.parse(
                         model=active_model,
                         messages=[
-                            {"role": "system", "content": SYSTEM_EXTRACTION_INSTRUCTION},
+                            {"role": "system", "content": system_instruction},
                             {"role": "user", "content": user_prompt},
                         ],
                         response_format=PolicyExtractionSchema,
@@ -422,7 +521,7 @@ EXECUTION DIRECTIVES:
                 messages=[
                     {
                         "role": "system",
-                        "content": SYSTEM_EXTRACTION_INSTRUCTION
+                        "content": system_instruction
                         + "\n\nCRITICAL: Respond ONLY with a valid JSON object matching the PolicyExtractionSchema schema.",
                     },
                     {"role": "user", "content": user_prompt},
@@ -440,22 +539,24 @@ EXECUTION DIRECTIVES:
         enable_search_grounding: bool,
         current_baseline: Optional[FiscalSummary] = None,
         model_name: Optional[str] = None,
+        country_code: str = "DE",
     ) -> Tuple[PolicyExtractionSchema, str, List[GroundingCitation]]:
         """Invoke google-genai SDK with structured output schema and low-latency thinking config."""
         from google import genai
         from google.genai import types
 
         active_model = model_name or self.model_name
+        system_instruction = build_system_extraction_instruction(country_code)
         api_key = self.gemini_api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required for Gemini models.")
 
         client = genai.Client(api_key=api_key)
         tools = [types.Tool(google_search=types.GoogleSearch())] if enable_search_grounding else None
-        user_prompt = self._build_user_turn_prompt(raw_prompt, current_baseline)
+        user_prompt = self._build_user_turn_prompt(raw_prompt, current_baseline, country_code=country_code)
 
         config = types.GenerateContentConfig(
-            system_instruction=SYSTEM_EXTRACTION_INSTRUCTION,
+            system_instruction=system_instruction,
             response_mime_type="application/json",
             response_schema=PolicyExtractionSchema,
             temperature=0.1,
@@ -505,19 +606,32 @@ EXECUTION DIRECTIVES:
         self,
         applied_proposals: List[Dict[str, Any]],
         active_summary: Optional[FiscalSummary],
+        country_code: str = "DE",
     ) -> MacroAssessmentCritiqueSchema:
         """Call active LLM to critically evaluate the reform package."""
         provider = self.get_provider()
         if provider == "google":
-            return self._assess_via_gemini(applied_proposals, active_summary)
+            return self._assess_via_gemini(applied_proposals, active_summary, country_code=country_code)
         else:
-            return self._assess_via_openai(applied_proposals, active_summary)
+            return self._assess_via_openai(applied_proposals, active_summary, country_code=country_code)
 
     def _build_macro_prompt(
         self,
         applied_proposals: List[Dict[str, Any]],
         active_summary: Optional[FiscalSummary],
+        country_code: str = "DE",
     ) -> str:
+        cc = (country_code or "DE").upper()
+        base_obj = BASELINES_BY_COUNTRY.get(cc, GERMANY_2027_DRAFT_BASELINE)
+        default_exp = round(sum(base_obj.expenditures_bn.values()), 1)
+        default_rev = round(sum(base_obj.revenues_bn.values()), 1)
+        default_bor = round(max(0.0, default_exp - default_rev), 1)
+        country_scope = (
+            "Spanish Consolidated State & Social Security Budget (PGE 2027 Est.)"
+            if cc == "ES"
+            else "German Federal Budget (2027 Draft)"
+        )
+
         proposals_text = ""
         for i, p in enumerate(applied_proposals, 1):
             name = p.get("policy_name", "Reform")
@@ -530,9 +644,9 @@ EXECUTION DIRECTIVES:
             lines_desc = ", ".join(f"{it.get('display_name')}: {it.get('delta_bn', 0):+.2f}B" for it in lines)
             proposals_text += f"\nReform #{i}: {name}\n- User Prompt: \"{prompt}\"\n- Description: {desc}\n- Static Delta: Rev {rev:+.2f}B, Exp {exp:+.2f}B, Net Balance {bal:+.2f}B\n- Line Items: {lines_desc}\n"
 
-        cur_exp = active_summary.total_expenditure_bn if active_summary else 555.4
-        cur_rev = active_summary.total_revenue_bn if active_summary else 436.7
-        cur_bor = active_summary.net_borrowing_requirement_bn if active_summary else 118.7
+        cur_exp = active_summary.total_expenditure_bn if active_summary else default_exp
+        cur_rev = active_summary.total_revenue_bn if active_summary else default_rev
+        cur_bor = active_summary.net_borrowing_requirement_bn if active_summary else default_bor
 
         rev_lines_str = (
             "\n".join(f"  - {k}: €{v:.2f}B" for k, v in active_summary.revenue_breakdown_bn.items())
@@ -545,7 +659,7 @@ EXECUTION DIRECTIVES:
             else ""
         )
 
-        return f"""Critically audit and assess this accumulated reform package modifying the German Federal Budget:
+        return f"""Critically audit and assess this accumulated reform package modifying the {country_scope}:
 
 Baseline Reference & Current Active Post-Reform Budget State:
 - Active Total Expenditures: €{cur_exp:.2f}B
@@ -585,6 +699,7 @@ Provide:
         self,
         applied_proposals: List[Dict[str, Any]],
         active_summary: Optional[FiscalSummary],
+        country_code: str = "DE",
     ) -> MacroAssessmentCritiqueSchema:
         from openai import OpenAI
 
@@ -595,14 +710,15 @@ Provide:
             )
 
         client = OpenAI(api_key=api_key, base_url=self.openai_base_url)
-        prompt_content = self._build_macro_prompt(applied_proposals, active_summary)
+        macro_instruction = build_macro_audit_instruction(country_code)
+        prompt_content = self._build_macro_prompt(applied_proposals, active_summary, country_code=country_code)
         call_kwargs = _openai_chat_kwargs(self.model_name, desired_temperature=0.2)
 
         try:
             completion = client.beta.chat.completions.parse(
                 model=self.model_name,
                 messages=[
-                    {"role": "system", "content": MACRO_AUDIT_INSTRUCTION},
+                    {"role": "system", "content": macro_instruction},
                     {"role": "user", "content": prompt_content},
                 ],
                 response_format=MacroAssessmentCritiqueSchema,
@@ -620,7 +736,7 @@ Provide:
                     completion = client.beta.chat.completions.parse(
                         model=self.model_name,
                         messages=[
-                            {"role": "system", "content": MACRO_AUDIT_INSTRUCTION},
+                            {"role": "system", "content": macro_instruction},
                             {"role": "user", "content": prompt_content},
                         ],
                         response_format=MacroAssessmentCritiqueSchema,
@@ -638,7 +754,7 @@ Provide:
                 messages=[
                     {
                         "role": "system",
-                        "content": MACRO_AUDIT_INSTRUCTION
+                        "content": macro_instruction
                         + "\n\nRespond ONLY with a valid JSON object complying with the MacroAssessmentCritiqueSchema schema.",
                     },
                     {"role": "user", "content": prompt_content},
@@ -653,6 +769,7 @@ Provide:
         self,
         applied_proposals: List[Dict[str, Any]],
         active_summary: Optional[FiscalSummary],
+        country_code: str = "DE",
     ) -> MacroAssessmentCritiqueSchema:
         from google import genai
         from google.genai import types
@@ -662,11 +779,12 @@ Provide:
             raise ValueError("GEMINI_API_KEY is required for Gemini models.")
 
         client = genai.Client(api_key=api_key)
-        prompt_content = self._build_macro_prompt(applied_proposals, active_summary)
+        macro_instruction = build_macro_audit_instruction(country_code)
+        prompt_content = self._build_macro_prompt(applied_proposals, active_summary, country_code=country_code)
         tools = [types.Tool(google_search=types.GoogleSearch())]
 
         config = types.GenerateContentConfig(
-            system_instruction=MACRO_AUDIT_INSTRUCTION,
+            system_instruction=macro_instruction,
             response_mime_type="application/json",
             response_schema=MacroAssessmentCritiqueSchema,
             temperature=0.2,
@@ -792,10 +910,10 @@ async def health_check(extractor: UnifiedPolicyExtractor = Depends(get_policy_ex
         "version": "2.0.0",
         "model": extractor.model_name,
         "provider": extractor.get_provider(),
-        "baseline": "Germany Federal Budget 2027 Government Draft (Regierungsentwurf 2027)",
+        "baseline": "Germany Federal Budget 2027 (Regierungsentwurf 2027) & Spain State Budget 2027 (PGE 2027 Est.)",
         "openai_api_configured": has_openai_key,
         "gemini_api_configured": has_gemini_key,
-        "supported_countries": ["DE"],
+        "supported_countries": ["DE", "ES"],
     }
 
 
@@ -854,9 +972,13 @@ async def set_model_info(
 
 @app.get("/api/v1/baseline", tags=["Simulation"])
 async def get_baseline_data(
-    simulator: FiscalSimulator = Depends(get_simulator),
+    country_code: Literal["DE", "ES"] = Query(default="DE", description="ISO country code (DE or ES)"),
 ) -> Dict[str, Any]:
-    """Return the initial 2027 Government Draft baseline summary, dual vertical bar chart, and comparison table."""
+    """Return the initial 2027 baseline summary, dual vertical bar chart, and comparison table for the requested country."""
+    baseline_obj = BASELINES_BY_COUNTRY.get(country_code, GERMANY_2027_DRAFT_BASELINE)
+    simulator = FiscalSimulator(baseline=baseline_obj)
+    meta = simulator.get_metadata()
+
     initial_summary = simulator.get_initial_summary()
     initial_bar_chart = simulator.build_bar_chart_for_summary(
         initial_summary=initial_summary,
@@ -871,7 +993,15 @@ async def get_baseline_data(
     return {
         "country_code": b.country_code,
         "fiscal_year": b.fiscal_year,
-        "baseline_label": "German Federal Budget 2027 — Government Draft (Regierungsentwurf 2027)",
+        "baseline_label": meta["label"],
+        "country_metadata": {
+            "country_name": meta["country_name"],
+            "short_title": meta["short_title"],
+            "expenditure_section_label": meta["expenditure_section_label"],
+            "deficit_label": meta["deficit_label"],
+            "draft_column_label": meta["draft_column_label"],
+            "pool_label": meta["pool_label"],
+        },
         "adult_population_millions": b.adult_population_millions,
         "baseline_summary": initial_summary,
         "bar_chart": initial_bar_chart,
@@ -887,11 +1017,12 @@ async def get_baseline_data(
 )
 async def simulate_policy(
     request: SimulationRequest,
-    simulator: FiscalSimulator = Depends(get_simulator),
-    extractor: GeminiPolicyExtractor = Depends(get_policy_extractor),
+    extractor: UnifiedPolicyExtractor = Depends(get_policy_extractor),
 ) -> SimulationResult:
-    """Interpret a policy proposal and compute 2027 budget impacts."""
+    """Interpret a policy proposal and compute 2027 budget impacts for DE or ES."""
     try:
+        baseline_obj = BASELINES_BY_COUNTRY.get(request.country_code, GERMANY_2027_DRAFT_BASELINE)
+        simulator = FiscalSimulator(baseline=baseline_obj)
         model_to_use = request.model_override or extractor.model_name
         extracted_policy, extraction_mode, grounded_citations = extractor.extract_policy(
             raw_prompt=request.raw_prompt,
@@ -899,6 +1030,7 @@ async def simulate_policy(
             reasoning_effort=request.reasoning_effort or "low",
             current_baseline=request.current_baseline_override,
             model_override=model_to_use,
+            country_code=request.country_code,
         )
 
         if request.override_parameters is not None:
@@ -936,17 +1068,19 @@ async def simulate_policy(
 )
 async def assess_reform_package(
     request: MacroAssessmentRequest,
-    simulator: FiscalSimulator = Depends(get_simulator),
-    extractor: GeminiPolicyExtractor = Depends(get_policy_extractor),
+    extractor: UnifiedPolicyExtractor = Depends(get_policy_extractor),
 ) -> MacroAssessmentResponse:
     """Critically assess the reform package, factor in economic changes, and compute dynamic corrections."""
     try:
+        baseline_obj = BASELINES_BY_COUNTRY.get(request.country_code, GERMANY_2027_DRAFT_BASELINE)
+        simulator = FiscalSimulator(baseline=baseline_obj)
         initial_summary = simulator.get_initial_summary()
         active_summary = request.active_summary or initial_summary
 
         critique = extractor.assess_macro_critique(
             applied_proposals=request.applied_proposals,
             active_summary=active_summary,
+            country_code=request.country_code,
         )
 
         # Apply line corrections to construct the dynamically corrected summary

@@ -1,153 +1,199 @@
-# GovSim AI — Interactive Policy & Fiscal Budget Simulation Platform
+# GovSim AI — Multi-Country Policy & 2027 Fiscal Budget Microsimulation Platform
 
-GovSim AI is an institutional macroeconomic microsimulation platform that translates natural-language policy ideas into structured fiscal parameters, computes deterministic budget impacts across adult income deciles and federal budget line items, and visualizes the resulting shifts in real time.
+**Author:** Samuel Martin  
+**Public GitHub Repository:** [https://github.com/samuelm436/budgetsim](https://github.com/samuelm436/budgetsim)
+
+GovSim AI is a polyglot, microservices-based macroeconomic microsimulation platform that translates free-form natural-language policy proposals and multi-page legislative reform documents into auditable, double-entry-consistent budget simulations across **Germany (2027 Draft)** and **Spain (2027 Estimated Consolidated State & Social Security Budget)**.
 
 ---
 
-## 🏛️ Architecture Overview
+## Repository Structure
 
-The system follows a decoupled **Microservices Architecture** with a persistent self-contained database and open-source identity federation:
+```text
+budgetsim/
+├── presentation/
+│   └── GovSim_AI_Final_Presentation.pdf   # Final 5-slide architecture & demo presentation
+├── src/                                   # Full reproducible application source code
+│   ├── fiscal_ai_engine/                  # Microservice 1: Python 3.12 + FastAPI + NumPy + AI SDKs
+│   ├── gateway_service/                   # Microservice 2: Node.js 22 + TypeScript + Fastify + SQLite + SPA
+│   ├── keycloak/                          # Keycloak 26 OIDC/OAuth2 realm configuration & setup helper
+│   ├── docker/                            # All-in-one container entrypoint & supervisord config
+│   ├── data/                              # Persistent SQLite volume mount (.gitkeep tracked; DB untracked)
+│   ├── scripts/                           # Admin role utility script
+│   ├── .env.example                       # Environment variable template
+│   ├── Dockerfile.all-in-one              # Unified container bundling FastAPI + Fastify + Keycloak + SQLite
+│   ├── docker-compose.yml                 # Supports default all-in-one & `--profile split` topologies
+│   ├── start.js                           # Unified local dev launcher
+│   └── README.md                          # Source-level setup & API verification guide
+├── .env.example                           # Root environment template
+├── .gitignore                             # Excludes node_modules, dist, .venv, __pycache__, *.sqlite3, .env, *.zip
+└── README.md                              # Project documentation & installation guide
+```
+
+---
+
+## Architecture & Microservices
 
 ```mermaid
 flowchart LR
-    subgraph Client["Web Client (Browser)"]
-        SPA["HTML5 / Modern JS / CSS SPA<br/>• Policy Simulation Console<br/>• Dual Vertical Stacked Bars<br/>• Before/After Comparison Table<br/>• Multi-Scenario Save Manager<br/>• Keycloak / Google / Apple Auth"]
-    end
+    SPA["Browser SPA (Port 3000)<br/>HTML5 / Vanilla JS / CSS3<br/>• DE / ES Flag Switcher<br/>• Stacked Bars & Before/After Table<br/>• Policy Chat & PDF Package Upload"]
+    GW["API Gateway (:3000)<br/>Node.js + TypeScript + Fastify<br/>• Scenario & Country Orchestration<br/>• JWT / OIDC Auth & Tier Quotas"]
+    DB[("SQLite 3<br/>users, saved_scenarios,<br/>daily_usage, app_settings")]
+    KC["Keycloak 26 IAM (:8080)<br/>OIDC / OAuth2 / RBAC"]
+    FA["Fiscal AI Engine (:8000)<br/>Python + FastAPI + Pydantic v2<br/>• LLM Policy Deconstructor<br/>• Zero-Base Macro Auditor<br/>• NumPy 10-Decile Core"]
+    LLM["External LLMs & Search<br/>OpenAI (gpt-6-luna, gpt-6.1-terra)<br/>Google GenAI (gemini-3.8-flash)"]
 
-    subgraph Gateway["API Gateway (Port 3000)"]
-        GW["Node.js + Fastify + TypeScript<br/>• Session & Diagram Orchestrator<br/>• SQLite Cloud Database Layer<br/>• Keycloak / JWT Auth & Tiers<br/>• Daily Rate Limit Enforcer"]
-    end
-
-    subgraph Database["Persistent Data Store"]
-        DB[("SQLite 3 (data/govsim.sqlite3)<br/>• Users & Roles<br/>• Multiple Saved Scenarios<br/>• Daily Usage & Quotas")]
-    end
-
-    subgraph Backend["AI & Simulation Microservice (Port 8000)"]
-        FA["Python 3.12 + FastAPI<br/>• OpenAPI 3.x Specification<br/>• Gemini Policy Extraction<br/>• Macroeconomic Audit Engine"]
-        SIM["NumPy Microsimulation Engine<br/>• German Federal Budget Baseline<br/>• Vectorized Decile Distribution"]
-        FA --> SIM
-    end
-
-    subgraph External["External Services & APIs"]
-        KC["Keycloak IAM / Google / Apple"]
-        GEMINI["Google Gemini API<br/>(gemini-3.8-flash)<br/>+ Google Search Grounding"]
-    end
-
-    SPA <-->|"REST API (JSON + Bearer JWT)"| GW
+    SPA <-->|"REST JSON + JWT"| GW
     GW <--> DB
-    GW <-->|"Internal REST API<br/>/simulate & /assess-package"| FA
-    FA <-->|"Structured JSON Schema"| GEMINI
-    GW -.->|"OIDC Bearer Auth"| KC
+    GW -.->|"OIDC / Token Exchange"| KC
+    GW <-->|"Internal REST (/api/v1/*)"| FA
+    FA <-->|"Structured Outputs + Grounding"| LLM
 ```
 
-### Components
-
-1. **`gateway_service` (Node.js + TypeScript / Fastify — Port 3000)**:
-   - Serves the Single Page Application (SPA).
-   - **Persistent SQLite Database (`better-sqlite3`)**: Stores users, accounts, daily query limits, and multiple named scenarios. No JSON files needed for saving work.
-   - **Identity & Access Management (Keycloak / OIDC / Google / Apple)**: Supports Keycloak OpenID Connect Bearer tokens, federated social logins (Google & Apple ID), and local email/password authentication.
-   - **Tier Quota & Rate Limiting**:
-     - **Guest**: 1 test query preview.
-     - **Free Registered**: 10 simulations/day + up to 10 cloud-saved scenarios.
-     - **Pro (Journalists / Analysts)**: 250 simulations/day + 100 cloud-saved scenarios.
-     - **Business**: Unlimited simulations & scenarios.
-   - Orchestrates scenario simulations with `fiscal_ai_engine`.
-
-2. **`fiscal_ai_engine` (Python 3.12 + FastAPI — Port 8000)**:
-   - Integrates with Google `gemini-3.8-flash` via the `google-genai` SDK using strict Pydantic v2 schemas (`PolicyExtractionSchema`).
-   - High-speed inference with zero heuristic fallbacks.
-   - Vectorized deterministic microsimulation with **NumPy** calculating tax/transfer incidence across 68.8M adult citizens (10 income deciles) and departmental *Einzelpläne*.
-   - Critical macroeconomic audit engine with live Google Search grounding evaluating fiscal multipliers, net wages, and statutory social security interactions.
-
-3. **Data Transportability**:
-   - All user data, saved scenarios, and rate-limit counters reside in a single file: `data/govsim.sqlite3`.
-   - The entire platform + data can be transported in a single Docker volume or run out of a single container (`Dockerfile.all-in-one`).
+### Supported 2027 National Baselines
+- **Germany (`DE`)**: Official 2027 Federal Budget Draft (*Regierungsentwurf 2027*, BT-Drs. 21/7300) — **€555.4B** core expenditures, **€436.7B** non-credit revenues, **€118.7B** net borrowing, 68.8M adults.
+- **Spain (`ES`)**: Estimated 2027 Consolidated State & Social Security Budget (*PGE 2027 Est.*, aligned with AIReF / *Ministerio de Hacienda*) — **€496.0B** consolidated expenditures, **€451.5B** revenues & social contributions, **€44.5B** deficit (~2.57% GDP), 40.8M adults.
 
 ---
 
-## 🚀 Quick Start
+## Prerequisites & Required Software
 
-### Prerequisites
-- Node.js (v20+) and Python (v3.11+) **OR** Docker & Docker Compose
-- A [Google Gemini API Key](https://aistudio.google.com/)
+- **Local Manual / Unified Run**:
+  - **Python** `3.11+` (tested on `3.12` / `3.13`) with `pip`
+  - **Node.js** `20+` (tested on `22 LTS`) with `npm`
+  - *(Optional for local Keycloak)* **Java JDK 21+** and `node src/keycloak/setup-keycloak.js`
+- **Containerized Run**:
+  - **Docker** & **Docker Compose** v2+
+- **API Credentials**:
+  - `OPENAI_API_KEY` (for `gpt-6-luna` and `gpt-6.1-terra`) and/or `GEMINI_API_KEY` (for `gemini-3.8-flash`).
 
-### 1. Configure Environment Variables
-Copy `.env.example` to `.env` and insert your Gemini API key:
-```bash
-cp .env.example .env
-```
-Edit `.env`:
+---
+
+## Required Environment Variables
+
+Create a `.env` file in `src/` (or the repository root) from `.env.example`:
+
 ```env
-GEMINI_API_KEY=your_actual_gemini_api_key_here
+# AI Providers (provide at least one; both supported dynamically)
+OPENAI_API_KEY=your_openai_api_key_here
+GEMINI_API_KEY=your_gemini_api_key_here
+ACTIVE_MODEL=gpt-6-luna
 GEMINI_MODEL=gemini-3.8-flash
+
+# Gateway & Microservice Routing
 PORT=3000
-FISCAL_ENGINE_URL=http://localhost:8000
+FISCAL_ENGINE_URL=http://127.0.0.1:8000
 UPSTREAM_TIMEOUT_MS=120000
 DB_PATH=./data/govsim.sqlite3
-JWT_SECRET=govsim-ai-secret-key-change-in-production
+JWT_SECRET=govsim-ai-secret-key-2027-change-in-production
+LOG_LEVEL=INFO
+
+# Optional Keycloak OIDC Federation
+KEYCLOAK_URL=http://localhost:8080
+KEYCLOAK_REALM=govsim
+KEYCLOAK_CLIENT_ID=govsim-web
+KEYCLOAK_ADMIN=admin
+KEYCLOAK_ADMIN_PASSWORD=admin
 ```
 
 ---
 
-### Option A: Running Locally (Fastest)
+## Installation & Starting Services
 
-#### 1. Start the Python Simulation Engine (`fiscal_ai_engine`)
-```bash
-# In project root
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .\.venv\Scripts\activate
-pip install -r fiscal_ai_engine/requirements.txt
+### Option A: Local Two-Terminal Setup (Recommended for Evaluation)
 
-python -m uvicorn fiscal_ai_engine.main:app --host 127.0.0.1 --port 8000 --reload
-```
-API Documentation available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+1. **Install Python Dependencies & Start Backend Engine (`fiscal_ai_engine` on Port 8000)**
+   ```bash
+   cd src
+   python -m venv .venv
+   # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+   # macOS/Linux:        source .venv/bin/activate
+   pip install -r fiscal_ai_engine/requirements.txt
 
-#### 2. Start the Fastify Gateway (`gateway_service`)
-In a second terminal:
-```bash
-cd gateway_service
-npm install
-npm run dev
-```
-Open **[http://localhost:3000](http://localhost:3000)** in your browser.
+   python -m uvicorn fiscal_ai_engine.main:app --host 127.0.0.1 --port 8000 --reload
+   ```
+   OpenAPI / Swagger documentation is served automatically at **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**.
 
----
+2. **Install Node.js Dependencies & Start API Gateway + Web UI (`gateway_service` on Port 3000)**
+   In a second terminal:
+   ```bash
+   cd src/gateway_service
+   npm install
+   npm run build
+   npm start
+   ```
+   *(Or use `npm run dev` during active development.)*
 
-### Option B: Running with Docker Compose
-
-To start both microservices and mount the persistent `data/` volume:
-```bash
-docker compose up --build
-```
-Open **[http://localhost:3000](http://localhost:3000)**.
-
-To also spin up the open-source **Keycloak IAM** server with PostgreSQL and the pre-configured realm:
-```bash
-docker compose --profile auth up --build
-```
-Keycloak Administration Console will be accessible at [http://localhost:8080](http://localhost:8080) (Admin: `admin` / `admin_password`).
+3. **Access the Web Client**  
+   Open **[http://localhost:3000](http://localhost:3000)** in your browser. Use the **DE / ES flag switcher** in the executive toolbar to toggle live between the Germany 2027 Draft and Spain 2027 Estimated Budget.
 
 ---
 
-### Option C: Transportable All-in-One Container
+### Option B: Unified Single-Command Local Launcher
 
-To run the entire system (Fastify Gateway + Python Fiscal AI Engine + SQLite database) in a **single Docker container**:
+After installing `pip install -r src/fiscal_ai_engine/requirements.txt` (in `.venv`) and `npm --prefix src/gateway_service install`:
 ```bash
-docker build -f Dockerfile.all-in-one -t govsim-all-in-one .
-docker run -p 3000:3000 -v ${PWD}/data:/app/data -e GEMINI_API_KEY="your-key" govsim-all-in-one
+node src/start.js
 ```
-Everything runs together on port 3000 with your database safely persisted in `./data/govsim.sqlite3`.
+This launches the Python FastAPI engine (`:8000`), Fastify Gateway (`:3000`), and Keycloak (`:8080`, if installed via `node src/keycloak/setup-keycloak.js`) together.
 
 ---
 
-## 🔒 User Accounts, Tiers & Multi-Scenario Saves
+### Option C: Docker & Docker Compose
 
-- **Multiple Saved Scenarios**: Registered users can save multiple named scenarios (e.g. *"CDU Tax Reform"*, *"Greens Climate Dividend"*) directly to the cloud database. Click **💾 Save Scenario** or **📂 My Scenarios** in the top navigation bar to save, load, update, or delete scenarios with one click.
-- **Tiers & Limit Enforcement**:
-  - **Guest**: 1 simulation preview across all sessions.
-  - **Free Registered**: 10 simulations per day (resets daily at 00:00 UTC).
-  - **Pro / Journalist**: 250 simulations per day, 100 cloud saves, priority search grounding.
-  - Test tier switching is available directly in the UI under **⚡ Tiers**.
-- **Social Login & Keycloak SSO**:
-  - Click **Sign In** → **Continue with Google**, **Continue with Apple**, or **Sign in with Keycloak (SSO)**.
-  - Keycloak realm configuration is pre-built in [`keycloak/govsim-realm.json`](keycloak/govsim-realm.json).
+1. **All-in-One Container (FastAPI + Fastify + Keycloak + SQLite)**
+   ```bash
+   cd src
+   docker compose up --build
+   ```
+   - Web Application & API Gateway: **[http://localhost:3000](http://localhost:3000)**
+   - Keycloak Admin Console: **[http://localhost:8080](http://localhost:8080)** (`admin` / `admin`)
+   - SQLite & Keycloak data persist on the host inside `./data/`.
+
+2. **Split Multi-Container Topology**
+   ```bash
+   cd src
+   docker compose --profile split up --build
+   ```
+   - `fiscal_ai_engine`: `http://localhost:8000`
+   - `gateway_service`: `http://localhost:3001`
+   - `keycloak`: `http://localhost:8081`
+
+---
+
+## Testing & Verifying the APIs
+
+Once both services are running, verify health, baselines, country switching, and simulations:
+
+```bash
+# 1. Gateway & Upstream Health Check
+curl http://localhost:3000/health
+
+# 2. Fetch Germany 2027 & Spain 2027 Baselines from Python Engine
+curl "http://127.0.0.1:8000/api/v1/baseline?country_code=DE"
+curl "http://127.0.0.1:8000/api/v1/baseline?country_code=ES"
+
+# 3. Switch Active Country Baseline to Spain (ES) via Gateway
+curl -X POST http://localhost:3000/api/diagram/country \
+  -H "Content-Type: application/json" \
+  -d '{"country_code":"ES"}'
+
+# 4. Run a Policy Reform Simulation on Spain 2027
+curl -X POST http://localhost:3000/api/scenarios/run \
+  -H "Content-Type: application/json" \
+  -d '{"raw_prompt":"Increase defense spending by 5B EUR and cut IRPF by 3B EUR","country_code":"ES"}'
+
+# 5. Inspect Saved Scenarios & Auth Endpoints (requires Bearer JWT from /api/auth/register or /api/auth/login)
+curl -X POST http://localhost:3000/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"analyst@example.com","password":"password123","name":"Fiscal Analyst"}'
+```
+
+---
+
+## Cloud Deployment Strategy
+
+The repository is container-native via `src/Dockerfile.all-in-one` and split `Dockerfile`s (`src/fiscal_ai_engine/Dockerfile`, `src/gateway_service/Dockerfile`). It can be deployed directly to **Google Cloud Run**, **AWS ECS / App Runner**, or **Azure Container Apps** by:
+1. Providing `OPENAI_API_KEY`, `GEMINI_API_KEY`, and a strong `JWT_SECRET` as managed cloud secrets.
+2. Mounting persistent block/file storage on `/app/data` (or migrating SQLite to Cloud SQL / PostgreSQL in multi-replica deployments).
+3. Exposing port `3000` behind a TLS load balancer (HTTPS), with `FISCAL_ENGINE_URL` routed internally over private VPC networking in the split microservice topology.

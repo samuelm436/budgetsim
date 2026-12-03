@@ -92,7 +92,7 @@ export interface PolicyParameters {
 
 export interface ScenarioRunRequest {
   raw_prompt: string;
-  country_code?: "DE";
+  country_code?: "DE" | "ES";
   fiscal_year?: number;
   build_on_active_diagram?: boolean;
   override_parameters?: PolicyParameters;
@@ -299,9 +299,10 @@ export interface AppliedProposalRecord {
 }
 
 export interface ActiveBudgetState {
-  country_code: string;
+  country_code: "DE" | "ES";
   fiscal_year: number;
   baseline_label: string;
+  country_metadata?: Record<string, any>;
   initial_2027_summary: FiscalSummary | null;
   active_summary: FiscalSummary | null;
   active_bar_chart: DualBarChartPayload | null;
@@ -428,15 +429,18 @@ function validateScenarioRequest(body: unknown): ScenarioRunRequest {
     );
   }
 
-  const countryCode =
-    candidate.country_code !== undefined ? candidate.country_code : "DE";
-  if (countryCode !== "DE") {
+  const rawCountry =
+    candidate.country_code !== undefined
+      ? String(candidate.country_code).toUpperCase()
+      : activeBudgetState.country_code || "DE";
+  if (rawCountry !== "DE" && rawCountry !== "ES") {
     throw new GatewayHttpError(
       400,
       "UNSUPPORTED_COUNTRY",
-      "Only country_code 'DE' (Germany) is supported in the 2027 baseline."
+      "Only country_code 'DE' (Germany) and 'ES' (Spain) are supported in the 2027 baseline."
     );
   }
+  const countryCode = rawCountry as "DE" | "ES";
 
   const fiscalYear =
     candidate.fiscal_year !== undefined ? Number(candidate.fiscal_year) : 2027;
@@ -459,7 +463,7 @@ function validateScenarioRequest(body: unknown): ScenarioRunRequest {
 
   return {
     raw_prompt: rawPrompt.trim(),
-    country_code: "DE",
+    country_code: countryCode,
     fiscal_year: fiscalYear,
     build_on_active_diagram:
       typeof candidate.build_on_active_diagram === "boolean"
@@ -479,32 +483,41 @@ function validateScenarioRequest(body: unknown): ScenarioRunRequest {
   };
 }
 
-async function ensureInitialBudgetLoaded(): Promise<void> {
+async function ensureInitialBudgetLoaded(forceCountry?: "DE" | "ES"): Promise<void> {
+  const targetCountry = forceCountry || activeBudgetState.country_code || "DE";
   if (
+    !forceCountry &&
     activeBudgetState.active_summary &&
-    activeBudgetState.active_bar_chart
+    activeBudgetState.active_bar_chart &&
+    activeBudgetState.country_code === targetCountry
   ) {
     return;
   }
-  const res = await fetch(`${FISCAL_ENGINE_URL}/api/v1/baseline`);
+  const res = await fetch(`${FISCAL_ENGINE_URL}/api/v1/baseline?country_code=${targetCountry}`);
   if (!res.ok) {
     throw new GatewayHttpError(
       502,
       "BASELINE_FETCH_FAILED",
-      `Failed to fetch 2027 baseline from ${FISCAL_ENGINE_URL}/api/v1/baseline`
+      `Failed to fetch 2027 baseline (${targetCountry}) from ${FISCAL_ENGINE_URL}/api/v1/baseline`
     );
   }
   const data = (await res.json()) as {
+    country_code: "DE" | "ES";
     baseline_label: string;
+    country_metadata?: Record<string, any>;
     baseline_summary: FiscalSummary;
     bar_chart: DualBarChartPayload;
     sankey_graph: SankeyGraphPayload;
   };
+  activeBudgetState.country_code = data.country_code || targetCountry;
   activeBudgetState.baseline_label = data.baseline_label;
+  activeBudgetState.country_metadata = data.country_metadata;
   activeBudgetState.initial_2027_summary = data.baseline_summary;
-  activeBudgetState.active_summary = data.baseline_summary;
-  activeBudgetState.active_bar_chart = data.bar_chart;
-  activeBudgetState.active_sankey_graph = data.sankey_graph;
+  if (forceCountry || !activeBudgetState.active_summary) {
+    activeBudgetState.active_summary = data.baseline_summary;
+    activeBudgetState.active_bar_chart = data.bar_chart;
+    activeBudgetState.active_sankey_graph = data.sankey_graph;
+  }
 }
 
 // ============================================================================
@@ -802,9 +815,15 @@ server.post("/api/chat/upload-package", async (request: FastifyRequest, reply: F
   }
 
   // Prepend package source context for clear economist attribution, multi-level/social-security consolidation, and anti-bias audit
-  const policyPrompt = `[Uploaded Legislative & Reform Document: ${filename}]\n\nMandate: Analyze this comprehensive reform package and model its full structural impact across the German public finance architecture (consolidating effects across Bund, Länder/Kommunen via Finanzausgleich/Konnexität, and Social Security RV/ALV/GKV into the canonical budget categories — never set sub-federal or social security fiscal reforms to 0.0). Always think independently: critically audit and recalculate every claimed revenue, transfer cost (especially Negative Income Tax / Sockel break-even phase-out credits), deferral (e.g. 20-year corporate inheritance tax installments), and subsidy cut from first principles rather than blindly accepting the document's self-reported outcomes:\n\n${extractedText}`;
+  const targetCountry = (typeof body.country_code === "string" ? body.country_code.toUpperCase() : activeBudgetState.country_code) || "DE";
+  const isSpain = targetCountry === "ES";
+  const policyPrompt = isSpain
+    ? `[Uploaded Legislative & Reform Document: ${filename}]\n\nMandate: Analyze this comprehensive reform package and model its full structural impact across the Spanish public finance architecture (consolidating effects across Central State, Autonomous Communities CC.AA. via LOFCA/SFA transfers, and Social Security INSS/TGSS/SEPE into the canonical Spanish budget categories — never set regional or social security fiscal reforms to 0.0). Always think independently: critically audit and recalculate every claimed revenue, transfer cost, behavioral elasticity, and subsidy cut from first principles rather than blindly accepting the document's self-reported outcomes:\n\n${extractedText}`
+    : `[Uploaded Legislative & Reform Document: ${filename}]\n\nMandate: Analyze this comprehensive reform package and model its full structural impact across the German public finance architecture (consolidating effects across Bund, Länder/Kommunen via Finanzausgleich/Konnexität, and Social Security RV/ALV/GKV into the canonical budget categories — never set sub-federal or social security fiscal reforms to 0.0). Always think independently: critically audit and recalculate every claimed revenue, transfer cost (especially Negative Income Tax / Sockel break-even phase-out credits), deferral (e.g. 20-year corporate inheritance tax installments), and subsidy cut from first principles rather than blindly accepting the document's self-reported outcomes:\n\n${extractedText}`;
+
   request.body = {
     raw_prompt: policyPrompt,
+    country_code: targetCountry === "ES" ? "ES" : "DE",
     build_on_active_diagram: body.build_on_active_diagram !== false,
     enable_search_grounding: Boolean(body.enable_search_grounding),
     reasoning_effort: body.reasoning_effort || "low",
@@ -871,8 +890,9 @@ server.post<{ Params: { proposalId: string } }>(
       status: "APPLIED",
       proposal_id: proposal.proposal_id,
       applied_at: appliedAt,
-      message: `Applied '${proposal.simulation.extracted_policy.policy_name}' to the 2027 Federal Budget.`,
+      message: `Applied '${proposal.simulation.extracted_policy.policy_name}' to the ${activeBudgetState.country_code === "ES" ? "2027 Spanish State Budget" : "2027 Federal Budget"}.`,
       active_diagram: {
+        country_code: activeBudgetState.country_code,
         initial_2027_summary: activeBudgetState.initial_2027_summary,
         summary: activeBudgetState.active_summary,
         bar_chart: activeBudgetState.active_bar_chart,
@@ -893,19 +913,49 @@ server.get("/api/diagram/state", async (_request: FastifyRequest, reply: Fastify
 });
 
 /**
- * POST /api/diagram/reset
- * Resets the active budget back to the un-modified 2027 Government Draft baseline.
+ * POST /api/diagram/country
+ * Switches the active country baseline (DE <-> ES), resets applied proposals, and loads that country's 2027 budget.
  */
-server.post("/api/diagram/reset", async (_request: FastifyRequest, reply: FastifyReply) => {
+server.post("/api/diagram/country", async (request: FastifyRequest, reply: FastifyReply) => {
+  const body = (request.body as Record<string, unknown>) || {};
+  const requested = typeof body.country_code === "string" ? body.country_code.toUpperCase() : "DE";
+  if (requested !== "DE" && requested !== "ES") {
+    throw new GatewayHttpError(400, "UNSUPPORTED_COUNTRY", "Supported countries are 'DE' (Germany) and 'ES' (Spain).");
+  }
+  const targetCountry = requested as "DE" | "ES";
+  activeBudgetState.country_code = targetCountry;
   activeBudgetState.active_summary = null;
   activeBudgetState.active_bar_chart = null;
   activeBudgetState.active_sankey_graph = null;
   activeBudgetState.applied_proposals = [];
-  await ensureInitialBudgetLoaded();
+  await ensureInitialBudgetLoaded(targetCountry);
+
+  return reply.status(200).send({
+    status: "SWITCHED",
+    country_code: targetCountry,
+    message: `Switched active baseline to ${activeBudgetState.baseline_label}.`,
+    active_diagram: activeBudgetState,
+  });
+});
+
+/**
+ * POST /api/diagram/reset
+ * Resets the active budget back to the un-modified 2027 Government Draft baseline.
+ */
+server.post("/api/diagram/reset", async (request: FastifyRequest, reply: FastifyReply) => {
+  const body = (request.body as Record<string, unknown>) || {};
+  const requested = typeof body.country_code === "string" ? body.country_code.toUpperCase() : activeBudgetState.country_code;
+  const targetCountry: "DE" | "ES" = requested === "ES" ? "ES" : "DE";
+  activeBudgetState.country_code = targetCountry;
+  activeBudgetState.active_summary = null;
+  activeBudgetState.active_bar_chart = null;
+  activeBudgetState.active_sankey_graph = null;
+  activeBudgetState.applied_proposals = [];
+  await ensureInitialBudgetLoaded(targetCountry);
   return reply.status(200).send({
     status: "RESET",
-    message:
-      "Active budget reset to the 2027 Government Draft baseline (Regierungsentwurf 2027).",
+    country_code: targetCountry,
+    message: `Active budget reset to ${activeBudgetState.baseline_label}.`,
     active_diagram: activeBudgetState,
   });
 });
@@ -1052,6 +1102,9 @@ server.post("/api/packages/assess", async (request: FastifyRequest, reply: Fasti
   const summary = (body.active_summary as FiscalSummary) || activeBudgetState.active_summary;
 
   const payload = {
+    country_code: (typeof body.country_code === "string" && body.country_code.toUpperCase() === "ES")
+      ? "ES"
+      : activeBudgetState.country_code,
     fiscal_year: activeBudgetState.fiscal_year,
     applied_proposals: proposals,
     active_summary: summary,
@@ -1793,6 +1846,7 @@ server.post("/api/scenarios/saves", async (request: FastifyRequest, reply: Fasti
   const saved = saveNewScenario({
     id: scenarioId,
     user_id: request.user!.id,
+    country_code: activeBudgetState.country_code,
     title,
     description,
     tags,
@@ -1837,7 +1891,13 @@ server.get<{ Params: { id: string } }>(
       throw new GatewayHttpError(404, "SCENARIO_NOT_FOUND", "Saved scenario was not found in your account.");
     }
 
+    const scenCountry: "DE" | "ES" = scenario.country_code === "ES" ? "ES" : "DE";
+    if (activeBudgetState.country_code !== scenCountry) {
+      await ensureInitialBudgetLoaded(scenCountry);
+    }
+
     // Restore into active diagram state
+    activeBudgetState.country_code = scenCountry;
     activeBudgetState.active_summary = scenario.active_summary;
     activeBudgetState.active_bar_chart = scenario.active_bar_chart;
     activeBudgetState.active_sankey_graph = scenario.active_sankey_graph;

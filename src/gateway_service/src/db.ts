@@ -34,6 +34,7 @@ export interface UserRecord {
 export interface SavedScenarioRecord {
   id: string;
   user_id: string;
+  country_code?: string;
   title: string;
   description: string;
   tags: string[];
@@ -236,6 +237,9 @@ export function initDatabase(): void {
   } catch {}
   try {
     db.exec("ALTER TABLE daily_usage ADD COLUMN normal_query_count INTEGER DEFAULT 0");
+  } catch {}
+  try {
+    db.exec("ALTER TABLE saved_scenarios ADD COLUMN country_code TEXT DEFAULT 'DE'");
   } catch {}
 
   // Migrate legacy 'business' tiers to 'expert'
@@ -695,6 +699,7 @@ export function listUserScenarios(
   tier: UserTier = "free"
 ): Array<{
   id: string;
+  country_code: string;
   title: string;
   description: string;
   tags: string[];
@@ -705,7 +710,7 @@ export function listUserScenarios(
 }> {
   const rows = db
     .prepare(
-      `SELECT id, title, description, tags, applied_proposals, created_at, updated_at 
+      `SELECT id, country_code, title, description, tags, applied_proposals, created_at, updated_at 
        FROM saved_scenarios 
        WHERE user_id = ? 
        ORDER BY updated_at DESC`
@@ -735,6 +740,7 @@ export function listUserScenarios(
 
     return {
       id: r.id,
+      country_code: (r.country_code || "DE").toUpperCase(),
       title: r.title,
       description: r.description || "",
       tags: parsedTags,
@@ -756,6 +762,7 @@ export function getScenarioById(scenarioId: string, userId: string): SavedScenar
   return {
     id: row.id,
     user_id: row.user_id,
+    country_code: (row.country_code || "DE").toUpperCase(),
     title: row.title,
     description: row.description || "",
     tags: JSON.parse(row.tags || "[]"),
@@ -779,6 +786,7 @@ export function countUserScenarios(userId: string): number {
 export function saveNewScenario(scenario: {
   id: string;
   user_id: string;
+  country_code?: string;
   title: string;
   description?: string;
   tags?: string[];
@@ -788,6 +796,7 @@ export function saveNewScenario(scenario: {
   applied_proposals: any[];
 }): SavedScenarioRecord {
   const now = new Date().toISOString();
+  const countryCode = (scenario.country_code || "DE").toUpperCase();
   const tagsJson = JSON.stringify(scenario.tags || []);
   const summaryJson = JSON.stringify(scenario.active_summary || {});
   const chartJson = JSON.stringify(scenario.active_bar_chart || {});
@@ -796,11 +805,12 @@ export function saveNewScenario(scenario: {
 
   db.prepare(`
     INSERT INTO saved_scenarios (
-      id, user_id, title, description, tags, active_summary, active_bar_chart, active_sankey_graph, applied_proposals, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, user_id, country_code, title, description, tags, active_summary, active_bar_chart, active_sankey_graph, applied_proposals, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     scenario.id,
     scenario.user_id,
+    countryCode,
     scenario.title,
     scenario.description || "",
     tagsJson,
@@ -814,6 +824,7 @@ export function saveNewScenario(scenario: {
 
   return {
     ...scenario,
+    country_code: countryCode,
     description: scenario.description || "",
     tags: scenario.tags || [],
     applied_reforms_count: scenario.applied_proposals.length,

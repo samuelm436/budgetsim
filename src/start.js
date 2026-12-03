@@ -72,7 +72,13 @@ console.log(`  • Persistent Database:  data/govsim.sqlite3`);
 console.log(`${colors.dim}----------------------------------------------------------------${colors.reset}`);
 
 // 1. Start Python Fiscal AI Engine
-const pythonExe = path.join(rootDir, '.venv', 'Scripts', 'python.exe');
+const pythonCandidates = [
+  path.join(rootDir, '.venv', 'Scripts', 'python.exe'),
+  path.join(rootDir, '..', '.venv', 'Scripts', 'python.exe'),
+  path.join(rootDir, '.venv', 'bin', 'python'),
+  path.join(rootDir, '..', '.venv', 'bin', 'python'),
+];
+const pythonExe = pythonCandidates.find((p) => fs.existsSync(p)) || (process.platform === 'win32' ? 'python' : 'python3');
 startProcess('FiscalEngine', colors.green, pythonExe, [
   '-m',
   'uvicorn',
@@ -87,10 +93,15 @@ startProcess('FiscalEngine', colors.green, pythonExe, [
 ]);
 
 // 2. Start Keycloak 26.0 IAM Server (if installed)
-const kcBat = path.join(rootDir, 'keycloak', 'keycloak-26.0.0', 'bin', 'kc.bat');
-if (fs.existsSync(kcBat)) {
+const kcCandidates = [
+  path.join(rootDir, 'keycloak', 'keycloak-26.0.0'),
+  path.join(rootDir, '..', 'keycloak', 'keycloak-26.0.0'),
+];
+const kcBaseDir = kcCandidates.find((d) => fs.existsSync(d));
+const kcBat = kcBaseDir ? path.join(kcBaseDir, 'bin', process.platform === 'win32' ? 'kc.bat' : 'kc.sh') : '';
+if (kcBat && fs.existsSync(kcBat)) {
   // Ensure imported realm is up to date
-  const importDir = path.join(rootDir, 'keycloak', 'keycloak-26.0.0', 'data', 'import');
+  const importDir = path.join(kcBaseDir, 'data', 'import');
   fs.mkdirSync(importDir, { recursive: true });
   fs.copyFileSync(
     path.join(rootDir, 'keycloak', 'govsim-realm.json'),

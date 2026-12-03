@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import uuid
 import numpy as np
 
@@ -109,6 +109,127 @@ GERMANY_2027_DRAFT_BASELINE = CountryFiscalBaseline(
 # Backwards-compatible alias
 GERMANY_2025_BASELINE = GERMANY_2027_DRAFT_BASELINE
 
+# Estimated Consolidated Spanish State & Social Security Budget 2027 (PGE 2027 Est.)
+# Aligned with AIReF & Ministry of Finance (Hacienda) medium-term 2027 macro projections (~€1,730B GDP)
+# Total Expenditures: €496.0B | Non-Credit Revenues: €451.5B | Net Borrowing: €44.5B (~2.57% of GDP)
+SPAIN_2027_ESTIMATED_BASELINE = CountryFiscalBaseline(
+    country_code="ES",
+    fiscal_year=2027,
+    adult_population_millions=40.8,  # ~40.8M adults in 2027 projection
+    decile_mean_incomes_eur=np.array(
+        [
+            4_200.0,   # Decile 1: lowest 10%
+            9_600.0,   # Decile 2
+            14_800.0,  # Decile 3
+            19_600.0,  # Decile 4
+            24_500.0,  # Decile 5
+            30_200.0,  # Decile 6
+            37_100.0,  # Decile 7
+            46_200.0,  # Decile 8
+            60_800.0,  # Decile 9
+            98_500.0,  # Decile 10: top 10%
+        ],
+        dtype=np.float64,
+    ),
+    decile_effective_tax_rates=np.array(
+        [0.00, 0.010, 0.038, 0.072, 0.105, 0.138, 0.172, 0.212, 0.262, 0.340],
+        dtype=np.float64,
+    ),
+    # Total Non-Credit Revenues = €451.5B
+    revenues_bn={
+        "social_security_contributions_es": 184.5,  # Cotizaciones Sociales (TGSS & MEI)
+        "income_and_wealth_taxes": 76.8,            # Personal Income Tax — State Share (IRPF)
+        "value_added_and_consumption_taxes": 54.2,  # VAT — State Share (IVA)
+        "corporate_and_business_taxes": 44.5,       # Corporate Income Tax (Impuesto de Sociedades)
+        "energy_and_environmental_taxes": 15.5,     # Excise & Environmental Taxes (II.EE.)
+        "non_tax_and_other_revenues": 76.0,         # Non-Tax Revenues, Fees & EU NextGen Inflows
+    },
+    # Total Consolidated State & Social Security Expenditures = €496.0B
+    expenditures_bn={
+        "pensions_and_social_security_es": 218.6,   # Contributory & Non-Contributory Pensions (INSS)
+        "regional_and_local_transfers_es": 74.2,    # Transfers to Autonomous Communities & Local Entities (CC.AA.)
+        "public_debt_interest_es": 42.5,            # Public Debt Service & Interest (Deuda Pública)
+        "unemployment_and_labor_es": 28.4,          # Unemployment Benefits & Active Labor Policies (SEPE)
+        "defense_and_interior_es": 34.8,            # Defense, NATO Commitments & Interior Security
+        "infrastructure_and_mobility_es": 22.6,     # Transport, High-Speed Rail & Digital Transformation
+        "research_education_and_health_es": 24.5,   # Science, Universities, Grants & State Health Co-Financing
+        "general_admin_and_other_es": 50.4,         # State Administration, Energy Transition & Subsidies
+    },
+)
+
+BASELINES_BY_COUNTRY: Dict[str, CountryFiscalBaseline] = {
+    "DE": GERMANY_2027_DRAFT_BASELINE,
+    "ES": SPAIN_2027_ESTIMATED_BASELINE,
+}
+
+BASELINE_METADATA: Dict[str, Dict[str, Any]] = {
+    "DE": {
+        "country_name": "Germany",
+        "label": "German Federal Budget 2027 — Government Draft (Regierungsentwurf 2027)",
+        "short_title": "Federal Budget 2027",
+        "expenditure_section_label": "Federal Expenditures (2027 Einzelpläne)",
+        "deficit_label": "Net Borrowing / Fiscal Deficit (Nettokreditaufnahme)",
+        "draft_column_label": "2027 Gov. Draft",
+        "pool_label": "2027 Federal Budget Pool",
+        "official_citations": [
+            GroundingCitation(
+                title="German Federal Ministry of Finance (BMF) – Government Draft for the 2027 Federal Budget (Regierungsentwurf 2027, Drucksache 21/7300)",
+                uri="https://www.bundeshaushalt.de/",
+                snippet="Core budget volume of €555.4B, non-credit revenues of €436.7B (tax revenues €398.6B), and net borrowing requirement of €118.7B across Einzelpläne 11, 14, 32, 12, 30, 17, 09/16.",
+                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
+            ),
+            GroundingCitation(
+                title="Federal Statistical Office (Destatis) – Adult Income Distribution & Tax Burden Deciles",
+                uri="https://www.destatis.de/EN/Themes/Society-Environment/Income-Consumption-Living-Conditions/_node.html",
+                snippet="German adult population (~68.8M) gross market income deciles and effective income tax rates.",
+                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
+            ),
+        ],
+    },
+    "ES": {
+        "country_name": "Spain",
+        "label": "Spanish State Budget 2027 — Estimated Projection (PGE 2027 Est.)",
+        "short_title": "Spanish Budget 2027 (Est.)",
+        "expenditure_section_label": "State & Social Expenditures (PGE 2027 Est.)",
+        "deficit_label": "Net Borrowing / Public Deficit (Capacidad/Necesidad de Financiación)",
+        "draft_column_label": "2027 Est. Budget",
+        "pool_label": "2027 Spanish Consolidated Budget Pool",
+        "official_citations": [
+            GroundingCitation(
+                title="Ministerio de Hacienda & AIReF – Estimated 2027 Consolidated State & Social Security Budget (PGE 2027 Projection)",
+                uri="https://www.airef.es/en/",
+                snippet="Estimated consolidated outlays of €496.0B against €451.5B in non-credit revenues (including Social Security contributions), yielding an estimated deficit of €44.5B (~2.57% of GDP).",
+                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
+            ),
+            GroundingCitation(
+                title="INE Spain – Encuesta de Condiciones de Vida (Adult Income Deciles)",
+                uri="https://www.ine.es/en/",
+                snippet="Spanish adult population (~40.8M) gross income distribution and effective IRPF tax schedule.",
+                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
+            ),
+        ],
+    },
+}
+
+SPAIN_CATEGORY_DISPLAY_NAMES: Dict[str, str] = {
+    # Revenues (Spain 2027 Estimated Consolidated State & Social Security Budget)
+    "social_security_contributions_es": "Social Security Contributions (Cotizaciones TGSS)",
+    "income_and_wealth_taxes": "Personal Income Tax — State Share (IRPF)",
+    "value_added_and_consumption_taxes": "VAT — State Share (IVA)",
+    "corporate_and_business_taxes": "Corporate Income Tax (Impuesto de Sociedades)",
+    "energy_and_environmental_taxes": "Excise & Environmental Taxes (II.EE.)",
+    "non_tax_and_other_revenues": "Non-Tax Revenues, Fees & EU Funds",
+    # Expenditures
+    "pensions_and_social_security_es": "Pensions & Social Security System (INSS)",
+    "regional_and_local_transfers_es": "Transfers to Autonomous Communities & Local (CC.AA.)",
+    "public_debt_interest_es": "Public Debt Service & Interest (Deuda Pública)",
+    "unemployment_and_labor_es": "Unemployment & Labor Market Policies (SEPE)",
+    "defense_and_interior_es": "Defense, NATO & Interior Security",
+    "infrastructure_and_mobility_es": "Infrastructure, Rail & Digitalization",
+    "research_education_and_health_es": "Science, Education, Grants & Health Co-Financing",
+    "general_admin_and_other_es": "State Administration, Energy & Subsidies",
+}
+
 
 CATEGORY_DISPLAY_NAMES: Dict[str, str] = {
     # Revenues
@@ -131,10 +252,20 @@ CATEGORY_DISPLAY_NAMES: Dict[str, str] = {
 
 
 class FiscalSimulator:
-    """Deterministic microsimulation engine for the 2027 German Federal Budget Draft."""
+    """Deterministic microsimulation engine for 2027 national budget baselines (DE, ES)."""
 
     def __init__(self, baseline: CountryFiscalBaseline = GERMANY_2027_DRAFT_BASELINE) -> None:
         self.baseline = baseline
+
+    def get_category_display_names(self) -> Dict[str, str]:
+        """Return display names customized for the active country's budget classification."""
+        names = dict(CATEGORY_DISPLAY_NAMES)
+        if self.baseline.country_code == "ES":
+            names.update(SPAIN_CATEGORY_DISPLAY_NAMES)
+        return names
+
+    def get_metadata(self) -> Dict[str, Any]:
+        return BASELINE_METADATA.get(self.baseline.country_code, BASELINE_METADATA["DE"])
 
     def get_initial_summary(self) -> FiscalSummary:
         """Construct the default un-modified 2027 Government Draft FiscalSummary."""
@@ -161,9 +292,10 @@ class FiscalSimulator:
         custom_labels: Optional[Dict[str, str]] = None,
     ) -> DualBarChartPayload:
         """Build the Dual Vertical Bar Chart payload (Revenues vs. Expenditures) and Before/After Table."""
-        labels = dict(CATEGORY_DISPLAY_NAMES)
+        labels = self.get_category_display_names()
         if custom_labels:
             labels.update(custom_labels)
+        meta = self.get_metadata()
 
         revenue_bar: List[BarSegment] = []
         expenditure_bar: List[BarSegment] = []
@@ -240,7 +372,7 @@ class FiscalSimulator:
                 BarSegment(
                     id="rev_net_borrowing_deficit",
                     category_key="net_borrowing_deficit",
-                    name="Net Borrowing / Fiscal Deficit (Nettokreditaufnahme)",
+                    name=meta["deficit_label"],
                     side="revenue",
                     segment_type="deficit_borrowing",
                     initial_2027_bn=init_borrow,
@@ -254,7 +386,7 @@ class FiscalSimulator:
                 ComparisonTableRow(
                     side="financing",
                     category_key="net_borrowing_deficit",
-                    display_name="Net Borrowing / Fiscal Deficit (Nettokreditaufnahme)",
+                    display_name=meta["deficit_label"],
                     initial_2027_draft_bn=init_borrow,
                     before_bn=bef_borrow,
                     after_bn=aft_borrow,
@@ -476,13 +608,15 @@ class FiscalSimulator:
 
         reformed_rev_map = dict(baseline_summary.revenue_breakdown_bn)
         reformed_exp_map = dict(baseline_summary.expenditure_breakdown_bn)
-        custom_labels: Dict[str, str] = dict(CATEGORY_DISPLAY_NAMES)
+        custom_labels: Dict[str, str] = self.get_category_display_names()
+        meta = self.get_metadata()
 
         # 2. Evaluate Decile Transfers & Income Tax Rate Shifts
         tax_rate_deltas = {
             shift.decile: shift.rate_delta_pct for shift in params.tax_bracket_shifts
         }
-        current_inc_tax = reformed_rev_map.get("income_and_wealth_taxes", 162.4)
+        default_inc_tax = 76.8 if self.baseline.country_code == "ES" else 162.4
+        current_inc_tax = reformed_rev_map.get("income_and_wealth_taxes", default_inc_tax)
         (
             decile_impacts,
             transfer_program_cost_bn,
@@ -583,7 +717,11 @@ class FiscalSimulator:
                 if is_pure_spending_cut:
                     logger.info("Correcting misclassified phantom revenue to expenditure cut: %s", mod.display_name)
                     mod.target_side = "expenditure"
-                    mod.category_key = "general_financial_admin_and_other"
+                    mod.category_key = (
+                        "general_financial_admin_and_other"
+                        if "general_financial_admin_and_other" in reformed_exp_map
+                        else "general_admin_and_other_es"
+                    )
                     mod.value = -abs(mod.value)
 
             # D. Sign Normalization: Only fix positive values when display_name unambiguously denotes a cut/relief
@@ -800,7 +938,7 @@ class FiscalSimulator:
 
         assumptions = list(extracted_policy.extracted_assumptions)
         assumptions.append(
-            f"Evaluated against the German Federal Budget 2027 Government Draft (Regierungsentwurf 2027: €555.4B core expenditures, €118.7B net borrowing, {self.baseline.adult_population_millions:.1f}M adults)."
+            f"Evaluated against {meta['label']} (€{initial_2027_summary.total_expenditure_bn:.1f}B expenditures, €{initial_2027_summary.net_borrowing_requirement_bn:.1f}B net borrowing, {self.baseline.adult_population_millions:.1f}M adults)."
         )
 
         metadata = SimulationMetadata(
@@ -841,66 +979,92 @@ class FiscalSimulator:
         if slug in existing_map:
             return slug
 
-        keyword_aliases = {
-            "income": "income_and_wealth_taxes",
-            "wealth": "income_and_wealth_taxes",
-            "solidarity": "income_and_wealth_taxes",
-            "vat": "value_added_and_consumption_taxes",
-            "consumption": "value_added_and_consumption_taxes",
-            "sales": "value_added_and_consumption_taxes",
-            "corporate": "corporate_and_business_taxes",
-            "business": "corporate_and_business_taxes",
-            "carbon": "energy_and_environmental_taxes",
-            "energy": "energy_and_environmental_taxes",
-            "environmental": "energy_and_environmental_taxes",
-            "excise": "energy_and_environmental_taxes",
-            "non_tax": "non_tax_and_other_revenues",
-            "toll": "non_tax_and_other_revenues",
-            "ep11": "labor_and_social_affairs_ep11",
-            "pension": "labor_and_social_affairs_ep11",
-            "labor": "labor_and_social_affairs_ep11",
-            "social": "labor_and_social_affairs_ep11",
-            "welfare": "labor_and_social_affairs_ep11",
-            "buergergeld": "labor_and_social_affairs_ep11",
-            "ep14": "defense_and_security_ep14",
-            "defense": "defense_and_security_ep14",
-            "defence": "defense_and_security_ep14",
-            "military": "defense_and_security_ep14",
-            "bundeswehr": "defense_and_security_ep14",
-            "ep32": "federal_debt_interest_ep32",
-            "interest": "federal_debt_interest_ep32",
-            "debt": "federal_debt_interest_ep32",
-            "ep12": "transport_and_digital_ep12",
-            "transport": "transport_and_digital_ep12",
-            "rail": "transport_and_digital_ep12",
-            "digital": "transport_and_digital_ep12",
-            "infrastructure": "transport_and_digital_ep12",
-            "ep30": "research_tech_and_aerospace_ep30",
-            "research": "research_tech_and_aerospace_ep30",
-            "science": "research_tech_and_aerospace_ep30",
-            "tech": "research_tech_and_aerospace_ep30",
-            "ai": "research_tech_and_aerospace_ep30",
-            "innovation": "research_tech_and_aerospace_ep30",
-            "aerospace": "research_tech_and_aerospace_ep30",
-            "ep17": "family_education_and_youth_ep17",
-            "family": "family_education_and_youth_ep17",
-            "education": "family_education_and_youth_ep17",
-            "youth": "family_education_and_youth_ep17",
-            "child": "family_education_and_youth_ep17",
-            "ep09": "economic_affairs_energy_climate_ep09_16",
-            "ep16": "economic_affairs_energy_climate_ep09_16",
-            "economic": "economic_affairs_energy_climate_ep09_16",
-            "climate": "economic_affairs_energy_climate_ep09_16",
-            "green": "economic_affairs_energy_climate_ep09_16",
-            "admin": "general_financial_admin_and_other",
-            "bureaucracy": "general_financial_admin_and_other",
-            "subsid": "general_financial_admin_and_other",
-            "development": "general_financial_admin_and_other",
-            "health": "general_financial_admin_and_other",
-        }
-        for kw, target in keyword_aliases.items():
-            if kw in slug and target in existing_map:
-                return target
+        keyword_aliases: List[Tuple[str, Tuple[str, ...]]] = [
+            # Spain & Germany Shared Revenues
+            ("cotizacion", ("social_security_contributions_es",)),
+            ("social_security_contrib", ("social_security_contributions_es",)),
+            ("tgss", ("social_security_contributions_es",)),
+            ("irpf", ("income_and_wealth_taxes",)),
+            ("income", ("income_and_wealth_taxes",)),
+            ("wealth", ("income_and_wealth_taxes",)),
+            ("solidarity", ("income_and_wealth_taxes",)),
+            ("iva", ("value_added_and_consumption_taxes",)),
+            ("vat", ("value_added_and_consumption_taxes",)),
+            ("consumption", ("value_added_and_consumption_taxes",)),
+            ("sales", ("value_added_and_consumption_taxes",)),
+            ("sociedad", ("corporate_and_business_taxes",)),
+            ("corporate", ("corporate_and_business_taxes",)),
+            ("business", ("corporate_and_business_taxes",)),
+            ("carbon", ("energy_and_environmental_taxes",)),
+            ("energy", ("energy_and_environmental_taxes", "economic_affairs_energy_climate_ep09_16")),
+            ("environmental", ("energy_and_environmental_taxes",)),
+            ("excise", ("energy_and_environmental_taxes",)),
+            ("iiee", ("energy_and_environmental_taxes",)),
+            ("non_tax", ("non_tax_and_other_revenues",)),
+            ("toll", ("non_tax_and_other_revenues",)),
+            # Germany & Spain Expenditures
+            ("ep11", ("labor_and_social_affairs_ep11",)),
+            ("buergergeld", ("labor_and_social_affairs_ep11",)),
+            ("pension", ("pensions_and_social_security_es", "labor_and_social_affairs_ep11")),
+            ("inss", ("pensions_and_social_security_es",)),
+            ("welfare", ("labor_and_social_affairs_ep11", "pensions_and_social_security_es")),
+            ("social", ("labor_and_social_affairs_ep11", "pensions_and_social_security_es", "social_security_contributions_es")),
+            ("ccaa", ("regional_and_local_transfers_es",)),
+            ("regional", ("regional_and_local_transfers_es",)),
+            ("autonom", ("regional_and_local_transfers_es",)),
+            ("local", ("regional_and_local_transfers_es",)),
+            ("ep32", ("federal_debt_interest_ep32",)),
+            ("deuda", ("public_debt_interest_es",)),
+            ("interest", ("federal_debt_interest_ep32", "public_debt_interest_es")),
+            ("debt", ("federal_debt_interest_ep32", "public_debt_interest_es")),
+            ("desempleo", ("unemployment_and_labor_es",)),
+            ("sepe", ("unemployment_and_labor_es",)),
+            ("unemployment", ("unemployment_and_labor_es", "labor_and_social_affairs_ep11")),
+            ("labor", ("labor_and_social_affairs_ep11", "unemployment_and_labor_es")),
+            ("ep14", ("defense_and_security_ep14",)),
+            ("defensa", ("defense_and_interior_es",)),
+            ("interior", ("defense_and_interior_es",)),
+            ("defense", ("defense_and_security_ep14", "defense_and_interior_es")),
+            ("defence", ("defense_and_security_ep14", "defense_and_interior_es")),
+            ("military", ("defense_and_security_ep14", "defense_and_interior_es")),
+            ("bundeswehr", ("defense_and_security_ep14",)),
+            ("ep12", ("transport_and_digital_ep12",)),
+            ("infraestruct", ("infrastructure_and_mobility_es",)),
+            ("mobility", ("infrastructure_and_mobility_es",)),
+            ("transport", ("transport_and_digital_ep12", "infrastructure_and_mobility_es")),
+            ("rail", ("transport_and_digital_ep12", "infrastructure_and_mobility_es")),
+            ("digital", ("transport_and_digital_ep12", "infrastructure_and_mobility_es")),
+            ("infrastructure", ("transport_and_digital_ep12", "infrastructure_and_mobility_es")),
+            ("ep30", ("research_tech_and_aerospace_ep30",)),
+            ("sanidad", ("research_education_and_health_es",)),
+            ("educacion", ("research_education_and_health_es",)),
+            ("research", ("research_tech_and_aerospace_ep30", "research_education_and_health_es")),
+            ("science", ("research_tech_and_aerospace_ep30", "research_education_and_health_es")),
+            ("tech", ("research_tech_and_aerospace_ep30",)),
+            ("ai", ("research_tech_and_aerospace_ep30",)),
+            ("innovation", ("research_tech_and_aerospace_ep30",)),
+            ("aerospace", ("research_tech_and_aerospace_ep30",)),
+            ("ep17", ("family_education_and_youth_ep17",)),
+            ("family", ("family_education_and_youth_ep17",)),
+            ("education", ("family_education_and_youth_ep17", "research_education_and_health_es")),
+            ("youth", ("family_education_and_youth_ep17",)),
+            ("child", ("family_education_and_youth_ep17",)),
+            ("health", ("general_financial_admin_and_other", "research_education_and_health_es")),
+            ("ep09", ("economic_affairs_energy_climate_ep09_16",)),
+            ("ep16", ("economic_affairs_energy_climate_ep09_16",)),
+            ("economic", ("economic_affairs_energy_climate_ep09_16",)),
+            ("climate", ("economic_affairs_energy_climate_ep09_16",)),
+            ("green", ("economic_affairs_energy_climate_ep09_16",)),
+            ("admin", ("general_financial_admin_and_other", "general_admin_and_other_es")),
+            ("bureaucracy", ("general_financial_admin_and_other", "general_admin_and_other_es")),
+            ("subsid", ("general_financial_admin_and_other", "general_admin_and_other_es")),
+            ("development", ("general_financial_admin_and_other", "general_admin_and_other_es")),
+        ]
+        for kw, targets in keyword_aliases:
+            if kw in slug:
+                for target in targets:
+                    if target in existing_map:
+                        return target
         return slug
 
     def _build_sankey_payload(
@@ -912,6 +1076,8 @@ class FiscalSimulator:
         """Construct a balanced D3.js Sankey diagram payload."""
         nodes: List[SankeyNode] = []
         links: List[SankeyLink] = []
+        meta = self.get_metadata()
+        pool_label = meta["pool_label"]
 
         pool_id = "federal_budget_pool"
         base_pool_total = max(
@@ -956,7 +1122,7 @@ class FiscalSimulator:
                         baseline_value=round(base_val, 3),
                         delta_bn=delta,
                         flow_type="revenue_inflow",
-                        label=f"{label} → Federal Budget (€{reformed_val:.1f}B)",
+                        label=f"{label} → {pool_label} (€{reformed_val:.1f}B)",
                     )
                 )
 
@@ -988,14 +1154,14 @@ class FiscalSimulator:
                         baseline_value=round(base_borrow, 3),
                         delta_bn=delta_borrow,
                         flow_type="deficit_financing",
-                        label=f"Net Borrowing → Federal Budget (€{ref_borrow:.1f}B)",
+                        label=f"Net Borrowing → {pool_label} (€{ref_borrow:.1f}B)",
                     )
                 )
 
         nodes.append(
             SankeyNode(
                 id=pool_id,
-                name="2027 Federal Budget Pool",
+                name=pool_label,
                 category="budget_pool",
                 column=1,
                 baseline_value_bn=round(base_pool_total, 3),
@@ -1048,7 +1214,7 @@ class FiscalSimulator:
                         baseline_value=round(base_val, 3),
                         delta_bn=delta,
                         flow_type="budget_allocation",
-                        label=f"Federal Budget → {label} (€{reformed_val:.1f}B)",
+                        label=f"{pool_label} → {label} (€{reformed_val:.1f}B)",
                     )
                 )
 
@@ -1077,31 +1243,19 @@ class FiscalSimulator:
                         baseline_value=round(base_surplus, 3),
                         delta_bn=delta_surplus,
                         flow_type="surplus_reserve",
-                        label=f"Federal Budget → Fiscal Surplus (€{ref_surplus:.1f}B)",
+                        label=f"{pool_label} → Fiscal Surplus (€{ref_surplus:.1f}B)",
                     )
                 )
 
         return SankeyGraphPayload(nodes=nodes, links=links)
 
-    @staticmethod
     def _compile_citations(
+        self,
         extra_citations: Optional[List[GroundingCitation]] = None,
     ) -> List[GroundingCitation]:
-        """Return official 2027 Government Draft baseline citations merged with live search grounding citations."""
-        baseline_citations = [
-            GroundingCitation(
-                title="German Federal Ministry of Finance (BMF) – Government Draft for the 2027 Federal Budget (Regierungsentwurf 2027, Drucksache 21/7300)",
-                uri="https://www.bundeshaushalt.de/",
-                snippet="Core budget volume of €555.4B, non-credit revenues of €436.7B (tax revenues €398.6B), and net borrowing requirement of €118.7B across Einzelpläne 11, 14, 32, 12, 30, 17, 09/16.",
-                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
-            ),
-            GroundingCitation(
-                title="Federal Statistical Office (Destatis) – Adult Income Distribution & Tax Burden Deciles",
-                uri="https://www.destatis.de/EN/Themes/Society-Environment/Income-Consumption-Living-Conditions/_node.html",
-                snippet="German adult population (~68.8M) gross market income deciles and effective income tax rates.",
-                retrieved_via="OFFICIAL_BASELINE_REGISTRY",
-            ),
-        ]
+        """Return official 2027 baseline citations for the active country merged with live search citations."""
+        meta = self.get_metadata()
+        baseline_citations = list(meta["official_citations"])
         if extra_citations:
             seen_uris = {c.uri for c in baseline_citations}
             for citation in extra_citations:

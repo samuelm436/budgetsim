@@ -1,0 +1,117 @@
+# GovSim AI — Source Code & Reproduction Guide (`src/`)
+
+This folder contains the complete source code for **GovSim AI**, a two-microservice fiscal microsimulation platform built with **Python (FastAPI + NumPy)** and **Node.js / TypeScript (Fastify + SQLite)** plus optional **Keycloak 26 IAM**.
+
+---
+
+## Services & Ports
+
+| Service | Tech Stack | Default Port | Responsibility |
+| :--- | :--- | :--- | :--- |
+| `fiscal_ai_engine/` | Python 3.12, FastAPI, Pydantic v2, NumPy, OpenAI & Google GenAI SDKs, `pypdf`, `python-docx` | `8000` | Natural-language & PDF policy decomposition, DE/ES 2027 baseline microsimulation, Zero-Base Macroeconomic Audit (`http://127.0.0.1:8000/docs`) |
+| `gateway_service/` | Node.js 22 LTS, TypeScript, Fastify 5, `better-sqlite3`, `jsonwebtoken`, `bcryptjs` | `3000` | Serves SPA (`public/index.html`), manages country state & multi-scenario saves in SQLite, enforces tier quotas, verifies JWT / OIDC tokens |
+| `keycloak/` | Keycloak 26.0.0 (Quarkus) | `8080` | Optional OAuth2 / OpenID Connect federation (`govsim-realm.json`) |
+
+---
+
+## Required Software
+
+- **Node.js** `>= 20.0.0` (includes `npm`)
+- **Python** `>= 3.11` (includes `pip` & `venv`)
+- **OR** Docker Engine & Docker Compose v2+
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` inside `src/` (or repository root):
+
+```bash
+cp .env.example .env
+```
+
+Required / supported variables:
+- `OPENAI_API_KEY` — OpenAI API key for `gpt-6-luna` and `gpt-6.1-terra`
+- `GEMINI_API_KEY` — Google Gemini API key for `gemini-3.8-flash`
+- `ACTIVE_MODEL` — Default model (`gpt-6-luna`, `gpt-6.1-terra`, or `gemini-3.8-flash`)
+- `PORT` — Gateway HTTP port (default `3000`)
+- `FISCAL_ENGINE_URL` — Internal FastAPI URL (default `http://127.0.0.1:8000`)
+- `DB_PATH` — SQLite file path (default `./data/govsim.sqlite3`)
+- `JWT_SECRET` — Secret used to sign session JWTs
+
+---
+
+## How to Install Dependencies & Start Locally
+
+### 1. Start Python Backend (`fiscal_ai_engine`)
+```bash
+# Run from inside src/
+python -m venv .venv
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Linux/macOS:
+# source .venv/bin/activate
+
+pip install -r fiscal_ai_engine/requirements.txt
+python -m uvicorn fiscal_ai_engine.main:app --host 127.0.0.1 --port 8000 --reload
+```
+Verify FastAPI OpenAPI docs at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+### 2. Start Node.js Gateway & Web Client (`gateway_service`)
+Open a second terminal inside `src/gateway_service`:
+```bash
+cd gateway_service
+npm install
+npm run build
+npm start
+```
+*(Or run `npm run dev` for hot reload via `tsx watch`.)*
+
+### 3. Access the Web Application
+Open **[http://localhost:3000](http://localhost:3000)** in any modern browser.
+- Switch countries seamlessly using the **DE / ES** flag toggle in the toolbar.
+- Enter policy proposals in the left console or sign up / promote to `expert` to upload multi-page PDF/DOCX reform packages.
+
+### Unified Single-Command Launcher (Optional)
+From inside `src/` (once `.venv` and `gateway_service/node_modules` are installed):
+```bash
+node start.js
+```
+
+---
+
+## Running with Docker Compose
+
+From inside `src/`:
+
+```bash
+# Single unified container (FastAPI + Fastify + Keycloak + SQLite)
+docker compose up --build
+```
+Or start each microservice as its own isolated container:
+```bash
+docker compose --profile split up --build
+```
+
+---
+
+## API Quick Verification Commands
+
+```bash
+# Health check (verifies Gateway + Python Engine + DE & ES support)
+curl http://localhost:3000/health
+
+# Germany 2027 Draft & Spain 2027 Estimated Baselines
+curl "http://127.0.0.1:8000/api/v1/baseline?country_code=DE"
+curl "http://127.0.0.1:8000/api/v1/baseline?country_code=ES"
+
+# Switch Active Country via Gateway
+curl -X POST http://localhost:3000/api/diagram/country \
+  -H "Content-Type: application/json" \
+  -d '{"country_code":"ES"}'
+
+# Run Policy Simulation
+curl -X POST http://localhost:3000/api/scenarios/run \
+  -H "Content-Type: application/json" \
+  -d '{"raw_prompt":"Increase defense spending by 5B EUR and cut IRPF by 3B EUR","country_code":"ES"}'
+```
