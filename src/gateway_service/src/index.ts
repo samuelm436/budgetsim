@@ -700,9 +700,30 @@ async function handleProposeScenario(
     });
   }
 
+  if (validatedPayload.reasoning_effort === "medium" && effectiveTier === "guest") {
+    return reply.status(403).send({
+      error: {
+        code: "REASONING_REQUIRES_LOGIN",
+        message: "Medium reasoning is available when signed in. Sign in or create a free account to use it.",
+        tier: effectiveTier,
+      },
+    });
+  }
+
+  if (validatedPayload.reasoning_effort === "high" && (effectiveTier === "guest" || effectiveTier === "free")) {
+    return reply.status(403).send({
+      error: {
+        code: "PRO_REASONING_RESTRICTED",
+        message: "High reasoning requires a Pro or Expert account.",
+        tier: effectiveTier,
+      },
+    });
+  }
+
   const isProQuery =
     isPackageUpload ||
     modelDef.access === "premium" ||
+    validatedPayload.reasoning_effort === "high" ||
     Boolean(validatedPayload.enable_search_grounding);
 
   // Hidden internal credit deduction: low = 1, medium = 2, high = 3

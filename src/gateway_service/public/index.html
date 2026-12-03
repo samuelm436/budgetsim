@@ -2350,14 +2350,23 @@
       if (!isModelAllowedForUser(currentSettings.model_name, tier, isAdmin)) {
         currentSettings.model_name = "gpt-6-luna";
       }
-      if (!isAdmin && (tier === "guest" || tier === "free")) {
-        currentSettings.enable_search_grounding = false;
+      if (!isAdmin) {
+        if (tier === "guest") {
+          currentSettings.reasoning_effort = "low";
+          currentSettings.enable_search_grounding = false;
+        } else if (tier === "free") {
+          if (currentSettings.reasoning_effort === "high") {
+            currentSettings.reasoning_effort = "medium";
+          }
+          currentSettings.enable_search_grounding = false;
+        }
       }
     }
 
     function isProQueryActive() {
       return currentSettings.model_name === "gpt-6.2-sol" ||
              currentSettings.model_name === "gemini-4-neon" ||
+             currentSettings.reasoning_effort === "high" ||
              Boolean(currentSettings.enable_search_grounding);
     }
 
@@ -2438,6 +2447,22 @@
       const radioHigh = document.getElementById("radio-reasoning-high");
       const chkWeb = document.getElementById("chk-web-search-setting");
 
+      const canUseMedium = isLoggedIn || isAdmin;
+      const medPill = document.getElementById("pill-reasoning-medium");
+      if (medPill) {
+        if (canUseMedium) {
+          medPill.innerText = "Standard";
+          medPill.style.background = "#f1f5f9";
+          medPill.style.color = "#475569";
+          medPill.style.border = "none";
+        } else {
+          medPill.innerText = "Sign In";
+          medPill.style.background = "#fffbeb";
+          medPill.style.color = "#b45309";
+          medPill.style.border = "1px solid #fde68a";
+        }
+      }
+
       if (radioLow) radioLow.checked = currentSettings.reasoning_effort === "low";
       if (radioMed) radioMed.checked = currentSettings.reasoning_effort === "medium";
       if (radioHigh) radioHigh.checked = currentSettings.reasoning_effort === "high";
@@ -2449,12 +2474,25 @@
           c.classList.remove("disabled");
         }
       });
-      if (radioMed) radioMed.disabled = false;
-      if (radioHigh) radioHigh.disabled = false;
 
       if (currentSettings.reasoning_effort === "low" && cardLow) cardLow.classList.add("selected");
       if (currentSettings.reasoning_effort === "medium" && cardMed) cardMed.classList.add("selected");
       if (currentSettings.reasoning_effort === "high" && cardHigh) cardHigh.classList.add("selected");
+
+      if (!canUseMedium) {
+        if (cardMed) cardMed.classList.add("disabled");
+        if (radioMed) radioMed.disabled = true;
+      } else {
+        if (radioMed) radioMed.disabled = false;
+      }
+
+      if (!canUsePro) {
+        if (cardHigh) cardHigh.classList.add("disabled");
+        if (radioHigh) radioHigh.disabled = true;
+      } else {
+        if (radioHigh) radioHigh.disabled = false;
+      }
+
       if (chkWeb && chkWeb.checked && cardWeb) cardWeb.classList.add("selected");
       else if (cardWeb) cardWeb.classList.remove("selected");
 
@@ -2482,9 +2520,15 @@
         classEl.innerHTML = `<span style="color:${isProQueryActive() ? '#9333ea' : 'var(--text-primary)'}; font-weight:700;">Active Configuration: ${modelLabel} &middot; ${effortLabel} Reasoning${searchLabel}</span>`;
       }
       if (quotaEl) {
-        quotaEl.innerText = isProQueryActive()
-          ? "Premium model or live web search active for thorough fiscal modeling."
-          : "All three reasoning depths are available on your active model.";
+        if (isProQueryActive()) {
+          quotaEl.innerText = "Premium model, High reasoning, or live web search active for thorough fiscal modeling.";
+        } else if (!canUseMedium) {
+          quotaEl.innerText = "Sign in to unlock Medium reasoning and Gemini 4 Hydrogen; upgrade to Pro for High reasoning.";
+        } else if (!canUsePro) {
+          quotaEl.innerText = "Upgrade to Pro to unlock High reasoning, premium models, and live web search.";
+        } else {
+          quotaEl.innerText = "All models, reasoning levels, and live web search are available on your account.";
+        }
       }
     }
 
@@ -2518,6 +2562,29 @@
 
     function selectReasoningSetting(val) {
       if (!["low", "medium", "high"].includes(val)) return;
+      const tier = (currentAuthUser ? (currentAuthUser.tier || "free") : "guest").toLowerCase();
+      const isAdmin = !!(currentAuthUser && currentAuthUser.role === "admin");
+
+      if (val === "medium" && !isAdmin && tier === "guest") {
+        showLimitExceededModal({
+          code: "REASONING_REQUIRES_LOGIN",
+          tier: tier,
+          message: "Medium reasoning is unlocked when signed in. Sign in or create a free account to use Medium reasoning."
+        });
+        renderSettingsModalState();
+        return;
+      }
+
+      if (val === "high" && !isAdmin && (tier === "guest" || tier === "free")) {
+        showLimitExceededModal({
+          code: "PRO_REASONING_RESTRICTED",
+          tier: tier,
+          message: "High reasoning requires a Pro or Expert tier account."
+        });
+        renderSettingsModalState();
+        return;
+      }
+
       currentSettings.reasoning_effort = val;
       renderSettingsModalState();
     }
@@ -4056,6 +4123,16 @@
         descEl.innerText = errorInfo?.message || "Gemini 4 Hydrogen is unlocked when you are signed in. Sign in or create a free account to choose Google Gemini.";
         actionBtn.innerText = "Sign In / Register";
         actionBtn.onclick = () => { closeLimitModal(); openAuthModal('login'); };
+      } else if (code === "REASONING_REQUIRES_LOGIN") {
+        titleEl.innerText = "Sign In Required for Medium Reasoning";
+        descEl.innerText = errorInfo?.message || "Medium reasoning is unlocked when you are signed in. Sign in or create a free account to use Medium reasoning.";
+        actionBtn.innerText = "Sign In / Register";
+        actionBtn.onclick = () => { closeLimitModal(); openAuthModal('login'); };
+      } else if (code === "PRO_REASONING_RESTRICTED") {
+        titleEl.innerText = "High Reasoning Requires Pro";
+        descEl.innerText = errorInfo?.message || "High reasoning requires a Pro or Expert account. Upgrade your tier to activate deep validation, or select Low/Medium reasoning.";
+        actionBtn.innerText = "Upgrade to Pro Tier";
+        actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (code === "PREMIUM_MODEL_RESTRICTED") {
         titleEl.innerText = "Premium Model Restricted";
         descEl.innerText = errorInfo?.message || "Premium models (GPT-6.2-Sol and Gemini 4 Neon) require a Pro or Expert account. Upgrade your tier to access them, or switch to a standard model in Settings.";
@@ -4063,7 +4140,7 @@
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (code === "PRO_QUERY_RESTRICTED") {
         titleEl.innerText = "Pro Feature Restricted";
-        descEl.innerText = "Premium models, live Web Search grounding, and document package uploads require a Pro or Expert account. Upgrade your tier or use a standard model without Web Search.";
+        descEl.innerText = "Premium models, High reasoning, live Web Search grounding, and document package uploads require a Pro or Expert account. Upgrade your tier or adjust Settings.";
         actionBtn.innerText = "Upgrade to Pro Tier";
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (code === "DRAFT_HISTORY_LIMIT") {
@@ -4403,14 +4480,14 @@
         <div class="scenario-card-item">
           <div>
             <div style="font-weight:700; color:var(--text-primary);">Free Tier</div>
-            <div style="font-size:0.75rem; color:var(--text-secondary);">GPT-6-Luna &amp; Gemini 4 Hydrogen &bull; Low, Medium &amp; High Reasoning &bull; Draft saving (last 5 drafts)</div>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">GPT-6-Luna &amp; Gemini 4 Hydrogen &bull; Low &amp; Medium Reasoning &bull; Draft saving (last 5 drafts)</div>
           </div>
           <button class="btn-auth btn-auth-secondary" onclick="switchTierTest('free')">Select Free</button>
         </div>
         <div class="scenario-card-item" style="border-color:#a7f3d0; background:#f0fdf4;">
           <div>
             <div style="font-weight:700; color:var(--positive);">Pro Tier (Policy Analysts & Journalists)</div>
-            <div style="font-size:0.75rem; color:var(--text-secondary);">Unlocks GPT-6.2-Sol &amp; Gemini 4 Neon &bull; Live Web Search &bull; Full draft history</div>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">Unlocks GPT-6.2-Sol &amp; Gemini 4 Neon &bull; High Reasoning &amp; Live Web Search &bull; Full draft history</div>
           </div>
           <button class="btn-auth btn-auth-primary" style="background:var(--positive); border-color:var(--positive);" onclick="switchTierTest('pro')">Select Pro</button>
         </div>
@@ -4509,7 +4586,7 @@
         <div style="border-top:1px solid var(--border-light); padding-top:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <label class="auth-form-label" style="margin-bottom:0; font-size:0.8rem; font-weight:700;">Reasoning Effort</label>
-            <span id="reasoning-tier-note" style="font-size:0.7rem; color:var(--text-muted);">Available for every model</span>
+            <span id="reasoning-tier-note" style="font-size:0.7rem; color:var(--text-muted);">Applies across OpenAI &amp; Gemini models</span>
           </div>
           <div style="display:flex; flex-direction:column; gap:7px;">
             <label class="settings-option-card" id="card-reasoning-low" onclick="selectReasoningSetting('low')">
@@ -4517,6 +4594,7 @@
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">Low Reasoning</span>
+                  <span style="font-size:0.65rem; background:#f1f5f9; color:#475569; padding:1px 5px; border-radius:3px;">Standard</span>
                 </div>
                 <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
                   Fastest response latency. Ideal for targeted single and multi-measure proposals.
@@ -4529,6 +4607,7 @@
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">Medium Reasoning</span>
+                  <span id="pill-reasoning-medium" style="font-size:0.65rem; background:#f1f5f9; color:#475569; padding:1px 5px; border-radius:3px;">Sign In</span>
                 </div>
                 <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
                   Balanced deep thinking for multi-department budgets and fiscal trade-offs.
@@ -4541,6 +4620,7 @@
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">High Reasoning</span>
+                  <span class="pro-query-pill">PRO</span>
                 </div>
                 <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
                   Maximum reasoning depth and validation for complex legislative reform packages.

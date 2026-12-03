@@ -414,7 +414,7 @@ export function checkAndIncrementUsage(
       remaining: Math.max(0, limits.daily_queries - currentTotal),
       reset_in_hours: resetInHours,
       message:
-        "Premium models (GPT-6.2-Sol, Gemini 4 Neon) and live Web Search require a Pro or Expert account.",
+        "Premium models (GPT-6.2-Sol, Gemini 4 Neon), High reasoning, and live Web Search require a Pro or Expert account.",
     };
   }
 
