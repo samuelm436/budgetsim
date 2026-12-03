@@ -591,7 +591,7 @@ class FiscalSimulator:
         proposal_id: Optional[str] = None,
         current_baseline_override: Optional[FiscalSummary] = None,
         extraction_mode: str = "GEMINI_STRUCTURED_GROUNDED",
-        model_used: str = "gemini-3.8-flash",
+        model_used: str = "gpt-6-luna",
         extra_citations: Optional[List[GroundingCitation]] = None,
     ) -> SimulationResult:
         """Execute deterministic calculation for a chat proposal and prepare 'Apply' payload."""

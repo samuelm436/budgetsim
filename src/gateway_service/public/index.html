@@ -1652,7 +1652,7 @@
       <div class="panel-header">
         <h2>Policy Simulation Console</h2>
         <div style="display:flex; align-items:center; gap:8px;">
-          <button type="button" class="btn-settings-toggle" id="btn-settings-toggle" onclick="openSettingsModal()" title="Simulation Settings (Reasoning Depth & Web Search)">
+          <button type="button" class="btn-settings-toggle" id="btn-settings-toggle" onclick="openSettingsModal()" title="Simulation Settings (Model, Reasoning Depth & Web Search)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -2339,9 +2339,12 @@
     }
 
     // ========================================================================
-    // Simulation Settings (Reasoning Depth & Web Grounding)
+    // Simulation Settings (AI Model, Reasoning Depth & Web Grounding)
     // ========================================================================
+    const VALID_MODELS = ["gpt-6-luna", "gpt-6.2-sol", "gemini-4-hydrogen", "gemini-4-neon"];
+
     let currentSettings = {
+      model_name: "gpt-6-luna",
       reasoning_effort: "low",
       enable_search_grounding: false
     };
@@ -2351,6 +2354,9 @@
         const raw = localStorage.getItem("govsim_settings_v1");
         if (raw) {
           const parsed = JSON.parse(raw);
+          if (typeof parsed.model_name === "string" && VALID_MODELS.includes(parsed.model_name)) {
+            currentSettings.model_name = parsed.model_name;
+          }
           if (["low", "medium", "high"].includes(parsed.reasoning_effort)) {
             currentSettings.reasoning_effort = parsed.reasoning_effort;
           }
@@ -2365,18 +2371,29 @@
       updateSettingsUI();
     }
 
+    function isModelAllowedForUser(modelId, tier, isAdmin) {
+      if (isAdmin || tier === "pro" || tier === "expert") return true;
+      if (tier === "free") return modelId === "gpt-6-luna" || modelId === "gemini-4-hydrogen";
+      return modelId === "gpt-6-luna";
+    }
+
     function enforceTierSettingsConstraints() {
       const tier = (currentAuthUser ? (currentAuthUser.tier || "free") : "guest").toLowerCase();
       const isAdmin = !!(currentAuthUser && currentAuthUser.role === "admin");
+      if (!VALID_MODELS.includes(currentSettings.model_name)) {
+        currentSettings.model_name = "gpt-6-luna";
+      }
+      if (!isModelAllowedForUser(currentSettings.model_name, tier, isAdmin)) {
+        currentSettings.model_name = "gpt-6-luna";
+      }
       if (!isAdmin && (tier === "guest" || tier === "free")) {
-        currentSettings.reasoning_effort = "low";
         currentSettings.enable_search_grounding = false;
       }
     }
 
     function isProQueryActive() {
-      return currentSettings.reasoning_effort === "medium" ||
-             currentSettings.reasoning_effort === "high" ||
+      return currentSettings.model_name === "gpt-6.2-sol" ||
+             currentSettings.model_name === "gemini-4-neon" ||
              Boolean(currentSettings.enable_search_grounding);
     }
 
@@ -2408,6 +2425,44 @@
       const tier = (currentAuthUser ? (currentAuthUser.tier || "free") : "guest").toLowerCase();
       const isAdmin = !!(currentAuthUser && currentAuthUser.role === "admin");
       const canUsePro = isAdmin || tier === "pro" || tier === "expert";
+      const isLoggedIn = !!currentAuthUser;
+
+      // Model cards
+      const modelMap = [
+        { id: "gpt-6-luna", card: "card-model-luna", radio: "radio-model-luna", allowed: true },
+        { id: "gpt-6.2-sol", card: "card-model-sol", radio: "radio-model-sol", allowed: canUsePro },
+        { id: "gemini-4-hydrogen", card: "card-model-hydrogen", radio: "radio-model-hydrogen", allowed: isLoggedIn || isAdmin },
+        { id: "gemini-4-neon", card: "card-model-neon", radio: "radio-model-neon", allowed: canUsePro },
+      ];
+
+      modelMap.forEach(item => {
+        const cardEl = document.getElementById(item.card);
+        const radioEl = document.getElementById(item.radio);
+        const isSelected = currentSettings.model_name === item.id;
+        if (radioEl) {
+          radioEl.checked = isSelected;
+          radioEl.disabled = !item.allowed;
+        }
+        if (cardEl) {
+          cardEl.classList.toggle("selected", isSelected);
+          cardEl.classList.toggle("disabled", !item.allowed);
+        }
+      });
+
+      const hydroPill = document.getElementById("pill-model-hydrogen");
+      if (hydroPill) {
+        if (isLoggedIn || isAdmin) {
+          hydroPill.innerText = "Standard";
+          hydroPill.style.background = "#f1f5f9";
+          hydroPill.style.color = "#475569";
+          hydroPill.style.border = "none";
+        } else {
+          hydroPill.innerText = "Sign In";
+          hydroPill.style.background = "#fffbeb";
+          hydroPill.style.color = "#b45309";
+          hydroPill.style.border = "1px solid #fde68a";
+        }
+      }
 
       const cardLow = document.getElementById("card-reasoning-low");
       const cardMed = document.getElementById("card-reasoning-medium");
@@ -2424,7 +2479,15 @@
       if (radioHigh) radioHigh.checked = currentSettings.reasoning_effort === "high";
       if (chkWeb) chkWeb.checked = Boolean(currentSettings.enable_search_grounding);
 
-      [cardLow, cardMed, cardHigh].forEach(c => c && c.classList.remove("selected"));
+      [cardLow, cardMed, cardHigh].forEach(c => {
+        if (c) {
+          c.classList.remove("selected");
+          c.classList.remove("disabled");
+        }
+      });
+      if (radioMed) radioMed.disabled = false;
+      if (radioHigh) radioHigh.disabled = false;
+
       if (currentSettings.reasoning_effort === "low" && cardLow) cardLow.classList.add("selected");
       if (currentSettings.reasoning_effort === "medium" && cardMed) cardMed.classList.add("selected");
       if (currentSettings.reasoning_effort === "high" && cardHigh) cardHigh.classList.add("selected");
@@ -2432,18 +2495,10 @@
       else if (cardWeb) cardWeb.classList.remove("selected");
 
       if (!canUsePro) {
-        if (cardMed) cardMed.className = "settings-option-card disabled";
-        if (cardHigh) cardHigh.className = "settings-option-card disabled";
         if (cardWeb) cardWeb.className = "settings-option-card disabled";
-        if (radioMed) radioMed.disabled = true;
-        if (radioHigh) radioHigh.disabled = true;
         if (chkWeb) chkWeb.disabled = true;
       } else {
-        if (cardMed && cardMed.classList.contains("disabled")) cardMed.classList.remove("disabled");
-        if (cardHigh && cardHigh.classList.contains("disabled")) cardHigh.classList.remove("disabled");
         if (cardWeb && cardWeb.classList.contains("disabled")) cardWeb.classList.remove("disabled");
-        if (radioMed) radioMed.disabled = false;
-        if (radioHigh) radioHigh.disabled = false;
         if (chkWeb) chkWeb.disabled = false;
       }
 
@@ -2455,26 +2510,50 @@
 
       const classEl = document.getElementById("settings-query-classification");
       const quotaEl = document.getElementById("settings-quota-status-text");
-      if (isProQueryActive()) {
-        if (classEl) classEl.innerHTML = `<span style="color:#9333ea; font-weight:700;">Active Mode: Pro Query</span>`;
-        if (quotaEl) quotaEl.innerText = "Consumes 1 Pro Query from your daily quota (Medium/High reasoning or live Web Search).";
-      } else {
-        if (classEl) classEl.innerHTML = `<span style="color:var(--text-primary); font-weight:700;">Active Mode: Normal Query</span>`;
-        if (quotaEl) quotaEl.innerText = "Consumes 1 normal query from your daily quota (Low reasoning, baseline empirical data).";
+      const modelLabel = formatModelShortBadge(currentSettings.model_name);
+      const effortLabel = currentSettings.reasoning_effort.charAt(0).toUpperCase() + currentSettings.reasoning_effort.slice(1);
+      const searchLabel = currentSettings.enable_search_grounding ? " · Web Grounding On" : "";
+
+      if (classEl) {
+        classEl.innerHTML = `<span style="color:${isProQueryActive() ? '#9333ea' : 'var(--text-primary)'}; font-weight:700;">Active Configuration: ${modelLabel} &middot; ${effortLabel} Reasoning${searchLabel}</span>`;
+      }
+      if (quotaEl) {
+        quotaEl.innerText = isProQueryActive()
+          ? "Premium model or live web search active for thorough fiscal modeling."
+          : "All three reasoning depths are available on your active model.";
       }
     }
 
-    function selectReasoningSetting(val) {
+    function selectModelSetting(modelId) {
       const tier = (currentAuthUser ? (currentAuthUser.tier || "free") : "guest").toLowerCase();
       const isAdmin = !!(currentAuthUser && currentAuthUser.role === "admin");
-      if (!isAdmin && (tier === "guest" || tier === "free") && (val === "medium" || val === "high")) {
+
+      if (modelId === "gemini-4-hydrogen" && !isAdmin && tier === "guest") {
         showLimitExceededModal({
-          code: "PRO_QUERY_RESTRICTED",
+          code: "MODEL_REQUIRES_LOGIN",
           tier: tier,
-          message: "Pro Queries (Medium/High reasoning) require Pro or Expert tier. Upgrade to access deep reasoning depth."
+          message: "Gemini 4 Hydrogen is unlocked for signed-in accounts. Sign in or create a free account to choose Google Gemini."
         });
+        renderSettingsModalState();
         return;
       }
+
+      if ((modelId === "gpt-6.2-sol" || modelId === "gemini-4-neon") && !isAdmin && (tier === "guest" || tier === "free")) {
+        showLimitExceededModal({
+          code: "PREMIUM_MODEL_RESTRICTED",
+          tier: tier,
+          message: "Premium models (GPT-6.2-Sol and Gemini 4 Neon) require a Pro or Expert tier account."
+        });
+        renderSettingsModalState();
+        return;
+      }
+
+      currentSettings.model_name = modelId;
+      renderSettingsModalState();
+    }
+
+    function selectReasoningSetting(val) {
+      if (!["low", "medium", "high"].includes(val)) return;
       currentSettings.reasoning_effort = val;
       renderSettingsModalState();
     }
@@ -2487,7 +2566,7 @@
         showLimitExceededModal({
           code: "PRO_QUERY_RESTRICTED",
           tier: tier,
-          message: "Web Search Grounding requires Pro or Expert tier. Upgrade to access live web search grounding."
+          message: "Live Web Search grounding requires a Pro or Expert tier account."
         });
         return;
       }
@@ -2535,6 +2614,7 @@
             raw_prompt: prompt,
             country_code: currentCountryCode,
             build_on_active_diagram: true,
+            model_name: currentSettings.model_name,
             reasoning_effort: currentSettings.reasoning_effort,
             enable_search_grounding: currentSettings.enable_search_grounding
           })
@@ -2644,6 +2724,7 @@
             content_base64: base64Content,
             country_code: currentCountryCode,
             build_on_active_diagram: true,
+            model_name: (currentSettings.model_name === "gemini-4-neon" || currentSettings.model_name === "gpt-6.2-sol") ? currentSettings.model_name : "gpt-6.2-sol",
             reasoning_effort: currentSettings.reasoning_effort,
             enable_search_grounding: currentSettings.enable_search_grounding
           })
@@ -2723,9 +2804,10 @@
     function formatModelShortBadge(modelId) {
       if (!modelId) return "GPT-6-Luna";
       const id = modelId.toLowerCase();
-      if (id.includes("terra")) return "GPT-6.1-Terra";
+      if (id.includes("sol")) return "GPT-6.2-Sol";
       if (id.includes("luna") || id.includes("gpt-6")) return "GPT-6-Luna";
-      if (id.includes("gemini")) return "Gemini 3.8 Flash";
+      if (id.includes("neon")) return "Gemini 4 Neon";
+      if (id.includes("hydrogen") || id.includes("gemini")) return "Gemini 4 Hydrogen";
       return modelId;
     }
 
@@ -4010,9 +4092,19 @@
       const tier = errorInfo?.tier || (currentAuthUser ? currentAuthUser.tier : "guest");
       const quotaType = errorInfo?.quota_type || "";
 
-      if (code === "PRO_QUERY_RESTRICTED") {
-        titleEl.innerText = "Pro Query Restricted";
-        descEl.innerText = "Queries with Medium/High reasoning depth or live Web Search grounding require a Pro or Expert account. Upgrade your tier to activate deep reasoning and empirical web search, or select Low Reasoning in Settings.";
+      if (code === "MODEL_REQUIRES_LOGIN") {
+        titleEl.innerText = "Sign In Required for Gemini 4 Hydrogen";
+        descEl.innerText = errorInfo?.message || "Gemini 4 Hydrogen is unlocked when you are signed in. Sign in or create a free account to choose Google Gemini.";
+        actionBtn.innerText = "Sign In / Register";
+        actionBtn.onclick = () => { closeLimitModal(); openAuthModal('login'); };
+      } else if (code === "PREMIUM_MODEL_RESTRICTED") {
+        titleEl.innerText = "Premium Model Restricted";
+        descEl.innerText = errorInfo?.message || "Premium models (GPT-6.2-Sol and Gemini 4 Neon) require a Pro or Expert account. Upgrade your tier to access them, or switch to a standard model in Settings.";
+        actionBtn.innerText = "Upgrade to Pro Tier";
+        actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
+      } else if (code === "PRO_QUERY_RESTRICTED") {
+        titleEl.innerText = "Pro Feature Restricted";
+        descEl.innerText = "Premium models, live Web Search grounding, and document package uploads require a Pro or Expert account. Upgrade your tier or use a standard model without Web Search.";
         actionBtn.innerText = "Upgrade to Pro Tier";
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (code === "DRAFT_HISTORY_LIMIT") {
@@ -4022,22 +4114,22 @@
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (tier === "guest") {
         titleEl.innerText = "Guest Daily Limit Reached";
-        descEl.innerText = "You have reached your daily guest simulation limit. Create a free account in 5 seconds to unlock additional daily simulations, draft auto-saving, and full fiscal comparisons!";
+        descEl.innerText = "You have reached your daily guest simulation limit. Create a free account in 5 seconds to unlock higher daily capacity, Gemini 4 Hydrogen, and automatic draft saving!";
         actionBtn.innerText = "Register Free Account";
         actionBtn.onclick = () => { closeLimitModal(); openAuthModal('register'); };
       } else if (quotaType === "pro") {
-        titleEl.innerText = "Daily Pro Quota Reached";
-        descEl.innerText = "You have reached your daily allowance of Pro Queries. You can switch to Low Reasoning and disable Web Search in Settings to use your remaining Normal Queries, or upgrade to Expert for 100 Pro Queries/day and unlimited Normal Queries!";
+        titleEl.innerText = "Daily Premium Quota Reached";
+        descEl.innerText = "You have reached your daily premium allowance. Switch to a standard model without Web Search in Settings to use your remaining standard capacity, or upgrade to Expert.";
         actionBtn.innerText = "Upgrade to Expert Tier";
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (tier === "free") {
         titleEl.innerText = "Daily Quota Reached";
-        descEl.innerText = `You have reached your free daily simulation quota. Quotas reset at 00:00 UTC (in ~${errorInfo?.reset_in_hours || 8} hours). Upgrade to Pro for deep reasoning and live web search!`;
+        descEl.innerText = `You have reached your free daily simulation quota. Quotas reset at 00:00 UTC (in ~${errorInfo?.reset_in_hours || 8} hours). Upgrade to Pro for premium models and live web search!`;
         actionBtn.innerText = "Upgrade to Pro Tier";
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else if (tier === "pro") {
         titleEl.innerText = "Daily Quota Reached";
-        descEl.innerText = `You have used your daily simulation quota. Upgrade to Expert for 100 Pro Queries and unlimited Normal Queries!`;
+        descEl.innerText = "You have used your daily simulation quota. Upgrade to Expert for higher premium capacity and document package uploads!";
         actionBtn.innerText = "Upgrade to Expert Tier";
         actionBtn.onclick = () => { closeLimitModal(); openTierUpgradeModal(); };
       } else {
@@ -4093,9 +4185,10 @@
     // Admin AI Model Switching Controls
     // ========================================================================
     let availableModelsList = [
-      { id: "gpt-6.1-terra", name: "GPT-6.1-Terra (OpenAI)", provider: "openai", description: "Frontier high-capacity document processing model specialized in multi-page packages", recommended: true },
-      { id: "gpt-6-luna", name: "GPT-6-Luna (OpenAI)", provider: "openai", description: "Standard European-compliant reasoning model with OpenAI web search", recommended: false },
-      { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash (Google)", provider: "google", description: "Google DeepMind structured outputs with live Google Search grounding", recommended: false },
+      { id: "gpt-6-luna", name: "GPT-6-Luna (OpenAI)", provider: "openai", description: "Standard OpenAI reasoning model available to all users with Low, Medium, and High reasoning.", recommended: true },
+      { id: "gpt-6.2-sol", name: "GPT-6.2-Sol (OpenAI)", provider: "openai", description: "Premium frontier OpenAI model for complex policy packages and deep fiscal analysis.", recommended: false },
+      { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen (Google)", provider: "google", description: "Google DeepMind structured reasoning model available to signed-in users with Google Search grounding.", recommended: false },
+      { id: "gemini-4-neon", name: "Gemini 4 Neon (Google)", provider: "google", description: "Premium Google DeepMind reasoning model for high-complexity econometric modeling.", recommended: false },
     ];
     let currentActiveModelId = "gpt-6-luna";
 
@@ -4113,9 +4206,9 @@
         });
         if (res.ok) {
           const data = await res.json();
-          currentActiveModelId = data.active_model || "gpt-6-luna";
+          currentActiveModelId = VALID_MODELS.includes(data.active_model) ? data.active_model : "gpt-6-luna";
           if (data.available_models) {
-            availableModelsList = data.available_models.filter(m => m.id === "gpt-6.1-terra" || m.id === "gpt-6-luna" || m.id === "gemini-3.8-flash");
+            availableModelsList = data.available_models.filter(m => VALID_MODELS.includes(m.id));
           }
           const keyStatusEl = document.getElementById("openai-key-status");
           if (keyStatusEl) {
@@ -4360,7 +4453,7 @@
       <div class="modal-header">
         <div>
           <div class="modal-header-title">Switch / Test Account Tier</div>
-          <div class="modal-header-sub">Test limit enforcement, Pro Queries, and multi-scenario draft features</div>
+          <div class="modal-header-sub">Test model access, Web Search grounding, and multi-scenario draft features</div>
         </div>
         <button class="btn-modal-close" onclick="closeTierUpgradeModal()">&times;</button>
       </div>
@@ -4368,21 +4461,21 @@
         <div class="scenario-card-item">
           <div>
             <div style="font-weight:700; color:var(--text-primary);">Free Tier</div>
-            <div style="font-size:0.75rem; color:var(--text-secondary);">10 Normal Queries/day &bull; Everything is saved &bull; Last 5 drafts can be revisited</div>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">GPT-6-Luna &amp; Gemini 4 Hydrogen &bull; Low, Medium &amp; High Reasoning &bull; Draft saving (last 5 drafts)</div>
           </div>
           <button class="btn-auth btn-auth-secondary" onclick="switchTierTest('free')">Select Free</button>
         </div>
         <div class="scenario-card-item" style="border-color:#a7f3d0; background:#f0fdf4;">
           <div>
             <div style="font-weight:700; color:var(--positive);">Pro Tier (Policy Analysts & Journalists)</div>
-            <div style="font-size:0.75rem; color:var(--text-secondary);">20 Pro Queries/day + 80 Normal Queries/day (100 total) &bull; Medium/High Reasoning & Web Search &bull; Every draft can be revisited</div>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">Unlocks GPT-6.2-Sol &amp; Gemini 4 Neon &bull; Live Web Search &bull; Full draft history</div>
           </div>
           <button class="btn-auth btn-auth-primary" style="background:var(--positive); border-color:var(--positive);" onclick="switchTierTest('pro')">Select Pro</button>
         </div>
         <div class="scenario-card-item" style="border-color:#ddd6fe; background:#faf5ff;">
           <div>
             <div style="font-weight:700; color:#6d28d9;">Expert Tier</div>
-            <div style="font-size:0.75rem; color:var(--text-secondary);">100 Pro Queries/day + Unlimited Normal Queries &bull; Document Package Upload (PDF, TXT, DOCX) &bull; Every draft can be revisited</div>
+            <div style="font-size:0.75rem; color:var(--text-secondary);">All Premium &amp; Standard models &bull; Document Package Upload (PDF, TXT, DOCX) &bull; Highest capacity</div>
           </div>
           <button class="btn-auth btn-auth-primary" style="background:#6d28d9; border-color:#6d28d9;" onclick="switchTierTest('expert')">Select Expert</button>
         </div>
@@ -4390,36 +4483,101 @@
     </div>
   </div>
 
-  <!-- Modal Dialog: Simulation Settings (Reasoning Effort & Web Search) -->
+  <!-- Modal Dialog: Simulation Settings (Model, Reasoning Effort & Web Search) -->
   <div id="settings-modal" class="modal-overlay hidden" onclick="if(event.target.id === 'settings-modal') closeSettingsModal()">
-    <div class="modal-window" style="max-width: 500px;">
+    <div class="modal-window" style="max-width: 540px;">
       <div class="modal-header">
         <div>
           <div class="modal-header-title" style="display:flex; align-items:center; gap:8px;">
             <span>Simulation Settings</span>
-            <span id="settings-pro-tag" class="pro-query-pill hidden">PRO QUERY</span>
+            <span id="settings-pro-tag" class="pro-query-pill hidden">PRO</span>
           </div>
-          <div class="modal-header-sub">Configure reasoning depth and live Web Search grounding for policy analysis</div>
+          <div class="modal-header-sub">Select AI model, reasoning depth, and live Web Search grounding</div>
         </div>
         <button class="btn-modal-close" onclick="closeSettingsModal()">&times;</button>
       </div>
-      <div class="modal-body" style="background:#ffffff; display:flex; flex-direction:column; gap:16px;">
-        <!-- Reasoning Effort Section -->
+      <div class="modal-body" style="background:#ffffff; display:flex; flex-direction:column; gap:14px; max-height:78vh; overflow-y:auto;">
+        <!-- AI Model Selection -->
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <label class="auth-form-label" style="margin-bottom:0; font-size:0.8rem; font-weight:700;">Reasoning Effort</label>
-            <span id="reasoning-tier-note" style="font-size:0.7rem; color:var(--text-muted);">Pro &amp; Expert tiers unlock Medium and High</span>
+            <label class="auth-form-label" style="margin-bottom:0; font-size:0.8rem; font-weight:700;">AI Model</label>
+            <span style="font-size:0.7rem; color:var(--text-muted);">OpenAI &amp; Google Gemini</span>
           </div>
-          <div style="display:flex; flex-direction:column; gap:8px;">
+
+          <div style="font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:5px;">OpenAI</div>
+          <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;">
+            <label class="settings-option-card" id="card-model-luna" onclick="selectModelSetting('gpt-6-luna')">
+              <input type="radio" name="settings_model" id="radio-model-luna" value="gpt-6-luna" checked style="margin-top:2px;" />
+              <div style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary); font-family:var(--font-mono);">GPT-6-Luna</span>
+                  <span style="font-size:0.65rem; background:#f1f5f9; color:#475569; padding:1px 5px; border-radius:3px;">Standard</span>
+                </div>
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Default OpenAI reasoning model available to all users.
+                </div>
+              </div>
+            </label>
+
+            <label class="settings-option-card" id="card-model-sol" onclick="selectModelSetting('gpt-6.2-sol')">
+              <input type="radio" name="settings_model" id="radio-model-sol" value="gpt-6.2-sol" style="margin-top:2px;" />
+              <div style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary); font-family:var(--font-mono);">GPT-6.2-Sol</span>
+                  <span class="pro-query-pill">PRO</span>
+                </div>
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Premium OpenAI model for complex policy packages and structural reforms.
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <div style="font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:5px;">Google Gemini</div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            <label class="settings-option-card" id="card-model-hydrogen" onclick="selectModelSetting('gemini-4-hydrogen')">
+              <input type="radio" name="settings_model" id="radio-model-hydrogen" value="gemini-4-hydrogen" style="margin-top:2px;" />
+              <div style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary); font-family:var(--font-mono);">Gemini 4 Hydrogen</span>
+                  <span id="pill-model-hydrogen" style="font-size:0.65rem; background:#f1f5f9; color:#475569; padding:1px 5px; border-radius:3px;">Sign In</span>
+                </div>
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Standard Google DeepMind model unlocked when signed in.
+                </div>
+              </div>
+            </label>
+
+            <label class="settings-option-card" id="card-model-neon" onclick="selectModelSetting('gemini-4-neon')">
+              <input type="radio" name="settings_model" id="radio-model-neon" value="gemini-4-neon" style="margin-top:2px;" />
+              <div style="flex:1;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary); font-family:var(--font-mono);">Gemini 4 Neon</span>
+                  <span class="pro-query-pill">PRO</span>
+                </div>
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Premium Google DeepMind reasoning model for deep econometric analysis.
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Reasoning Effort Section -->
+        <div style="border-top:1px solid var(--border-light); padding-top:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <label class="auth-form-label" style="margin-bottom:0; font-size:0.8rem; font-weight:700;">Reasoning Effort</label>
+            <span id="reasoning-tier-note" style="font-size:0.7rem; color:var(--text-muted);">Available for every model</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
             <label class="settings-option-card" id="card-reasoning-low" onclick="selectReasoningSetting('low')">
               <input type="radio" name="settings_reasoning" id="radio-reasoning-low" value="low" checked style="margin-top:2px;" />
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">Low Reasoning</span>
-                  <span style="font-size:0.65rem; background:#f1f5f9; color:#475569; padding:1px 5px; border-radius:3px;">Normal Query</span>
                 </div>
-                <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:2px;">
-                  Fastest response latency. Default for all tiers. Ideal for standard single and multi-measure reforms.
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Fastest response latency. Ideal for targeted single and multi-measure proposals.
                 </div>
               </div>
             </label>
@@ -4429,10 +4587,9 @@
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">Medium Reasoning</span>
-                  <span class="pro-query-pill">PRO QUERY</span>
                 </div>
-                <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:2px;">
-                  Balanced deep thinking. Thorough extraction for multi-department budgets and complex trade-offs.
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Balanced deep thinking for multi-department budgets and fiscal trade-offs.
                 </div>
               </div>
             </label>
@@ -4442,10 +4599,9 @@
               <div style="flex:1;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                   <span style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">High Reasoning</span>
-                  <span class="pro-query-pill">PRO QUERY</span>
                 </div>
-                <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:2px;">
-                  Maximum reasoning depth. Rigorous validation of massive legislative packages and full-scale reform programs.
+                <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                  Maximum reasoning depth and validation for complex legislative reform packages.
                 </div>
               </div>
             </label>
@@ -4453,29 +4609,29 @@
         </div>
 
         <!-- Web Search Section -->
-        <div style="border-top:1px solid var(--border-light); padding-top:14px;">
+        <div style="border-top:1px solid var(--border-light); padding-top:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <label class="auth-form-label" style="margin-bottom:0; font-size:0.8rem; font-weight:700;">Live Web Grounding</label>
-            <span class="pro-query-pill">PRO QUERY</span>
+            <span class="pro-query-pill">PRO</span>
           </div>
           <label class="settings-option-card" id="card-web-search" onclick="toggleWebSearchSetting(event)">
             <input type="checkbox" id="chk-web-search-setting" style="margin-top:2px;" onchange="handleWebSearchCheckboxChange(event)" />
             <div style="flex:1;">
               <div style="font-size:0.82rem; font-weight:700; color:var(--text-primary);">Enable Web Search Grounding</div>
-              <div style="font-size:0.73rem; color:var(--text-secondary); margin-top:2px;">
-                Empirically retrieve official statistics, current year estimates, and benchmark studies via live web search.
+              <div style="font-size:0.72rem; color:var(--text-secondary); margin-top:2px;">
+                Retrieve official statistics, current estimates, and empirical studies via live web search.
               </div>
             </div>
           </label>
         </div>
 
-        <!-- Status & Explanation Box -->
+        <!-- Status Box -->
         <div id="settings-status-box" style="background:#f8fafc; border:1px solid var(--border-light); border-radius:6px; padding:10px 12px; font-size:0.75rem; color:var(--text-secondary);">
           <div style="font-weight:600; color:var(--text-primary); margin-bottom:2px;" id="settings-query-classification">
-            Active Mode: Normal Query
+            Active Configuration: GPT-6-Luna &middot; Low Reasoning
           </div>
           <div id="settings-quota-status-text">
-            Standard queries consume 1 normal query from your daily quota.
+            All three reasoning depths are available on your active model.
           </div>
         </div>
 

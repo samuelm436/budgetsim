@@ -1,11 +1,10 @@
 """FastAPI Application for GovSim AI (`fiscal_ai_engine`).
 
 Microservice 1: Fiscal AI & Deterministic Microsimulation Engine
-- Grounded in the German Federal Budget 2027 Government Draft (Regierungsentwurf 2027, BT-Drs. 21/7300).
-- Uses `gemini-3.8-flash` with strict Pydantic structured outputs (`PolicyExtractionSchema`),
-  optimized for low latency (`thinking_budget=0` by default) and optional Google Search grounding.
-- Strictly zero heuristic/deterministic NLP fallback: all natural language policy analysis is performed
-  by Gemini.
+- Grounded in the German Federal Budget 2027 Government Draft and Spanish State Budget 2027 (Est.).
+- Uses OpenAI (`gpt-6-luna`, `gpt-6.2-sol`) and Google Gemini (`gemini-4-hydrogen`, `gemini-4-neon`)
+  with strict Pydantic structured outputs (`PolicyExtractionSchema`), configurable reasoning depth
+  (`low`, `medium`, `high`), and optional live web search grounding.
 """
 
 from __future__ import annotations
@@ -261,13 +260,13 @@ def _openai_chat_kwargs(
 ) -> Dict[str, Any]:
     """
     Build kwargs for OpenAI completions.
-    Models like GPT-6-Luna, o1, o3, and next-gen reasoning models reject custom temperature
+    Models like GPT-6-Luna, GPT-6.2-Sol, o1, o3, and next-gen reasoning models reject custom temperature
     values (OpenAI returns 400). For those models, omit temperature and pass reasoning_effort
     and high max_completion_tokens.
     """
     m = (model_name or "").lower()
     kwargs: Dict[str, Any] = {}
-    if any(k in m for k in ("gpt-6", "o1", "o3", "reasoning", "luna")):
+    if any(k in m for k in ("gpt-6", "sol", "luna", "o1", "o3", "reasoning")):
         kwargs["reasoning_effort"] = reasoning_effort if reasoning_effort in ("low", "medium", "high") else "low"
         kwargs["max_completion_tokens"] = 16384
         return kwargs
@@ -277,8 +276,8 @@ def _openai_chat_kwargs(
 
 
 class UnifiedPolicyExtractor:
-    """Multi-provider LLM extractor supporting OpenAI (GPT-6-Luna, GPT-4o, etc.),
-    Google Gemini (gemini-3.8-flash, gemini-2.5-flash), and GLM models."""
+    """Multi-provider LLM extractor supporting OpenAI (gpt-6-luna, gpt-6.2-sol) and
+    Google Gemini (gemini-4-hydrogen, gemini-4-neon)."""
 
     def __init__(self, model_name: Optional[str] = None) -> None:
         self.model_name = (
@@ -383,6 +382,7 @@ EXECUTION DIRECTIVES:
             return self._extract_via_gemini(
                 raw_prompt,
                 enable_search_grounding,
+                reasoning_effort=reasoning_effort,
                 current_baseline=current_baseline,
                 model_name=active_model,
                 country_code=country_code,
@@ -406,7 +406,7 @@ EXECUTION DIRECTIVES:
         model_name: Optional[str] = None,
         country_code: str = "DE",
     ) -> Tuple[PolicyExtractionSchema, str, List[GroundingCitation]]:
-        """Extract policy using OpenAI model (e.g. GPT-6.1-Terra, GPT-6-Luna). Supports live OpenAI web search."""
+        """Extract policy using OpenAI model (e.g. gpt-6-luna, gpt-6.2-sol). Supports live OpenAI web search."""
         import json
         from openai import OpenAI
 
@@ -537,11 +537,12 @@ EXECUTION DIRECTIVES:
         self,
         raw_prompt: str,
         enable_search_grounding: bool,
+        reasoning_effort: str = "low",
         current_baseline: Optional[FiscalSummary] = None,
         model_name: Optional[str] = None,
         country_code: str = "DE",
     ) -> Tuple[PolicyExtractionSchema, str, List[GroundingCitation]]:
-        """Invoke google-genai SDK with structured output schema and low-latency thinking config."""
+        """Invoke google-genai SDK with structured output schema and configurable thinking level."""
         from google import genai
         from google.genai import types
 
@@ -555,27 +556,64 @@ EXECUTION DIRECTIVES:
         tools = [types.Tool(google_search=types.GoogleSearch())] if enable_search_grounding else None
         user_prompt = self._build_user_turn_prompt(raw_prompt, current_baseline, country_code=country_code)
 
+        effort = reasoning_effort if reasoning_effort in ("low", "medium", "high") else "low"
+        level_map = {
+            "low": types.ThinkingLevel.LOW,
+            "medium": types.ThinkingLevel.MEDIUM,
+            "high": types.ThinkingLevel.HIGH,
+        }
+        budget_map = {
+            "low": 512,
+            "medium": 2048,
+            "high": 8192,
+        }
+
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
             response_mime_type="application/json",
             response_schema=PolicyExtractionSchema,
             temperature=0.1,
-            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            thinking_config=types.ThinkingConfig(thinking_level=level_map[effort]),
             tools=tools,
         )
 
-        response = client.models.generate_content(
-            model=active_model,
-            contents=user_prompt,
-            config=config,
-        )
+        try:
+            response = client.models.generate_content(
+                model=active_model,
+                contents=user_prompt,
+                config=config,
+            )
+        except Exception as exc:
+            err_lower = str(exc).lower()
+            if "thinking" in err_lower:
+                logger.warning(
+                    "Gemini thinking_level unsupported/failed for %s (%s); retrying with thinking_budget=%s",
+                    active_model,
+                    exc,
+                    budget_map[effort],
+                )
+                fallback_config = types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=PolicyExtractionSchema,
+                    temperature=0.1,
+                    thinking_config=types.ThinkingConfig(thinking_budget=budget_map[effort]),
+                    tools=tools,
+                )
+                response = client.models.generate_content(
+                    model=active_model,
+                    contents=user_prompt,
+                    config=fallback_config,
+                )
+            else:
+                raise
 
         if not response.text:
             raise ValueError("Empty response text returned by Gemini API.")
 
         extracted_schema = PolicyExtractionSchema.model_validate_json(response.text)
         citations = self._parse_grounding_metadata(response)
-        return extracted_schema, "GEMINI_STRUCTURED_GROUNDED", citations
+        return extracted_schema, f"GEMINI_STRUCTURED_{effort.upper()}", citations
 
     @staticmethod
     def _parse_grounding_metadata(response: Any) -> List[GroundingCitation]:
@@ -788,15 +826,33 @@ Provide:
             response_mime_type="application/json",
             response_schema=MacroAssessmentCritiqueSchema,
             temperature=0.2,
-            thinking_config=types.ThinkingConfig(thinking_budget=1024),
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MEDIUM),
             tools=tools,
         )
 
-        response = client.models.generate_content(
-            model=self.model_name,
-            contents=prompt_content,
-            config=config,
-        )
+        try:
+            response = client.models.generate_content(
+                model=self.model_name,
+                contents=prompt_content,
+                config=config,
+            )
+        except Exception as exc:
+            if "thinking" in str(exc).lower():
+                fallback_config = types.GenerateContentConfig(
+                    system_instruction=macro_instruction,
+                    response_mime_type="application/json",
+                    response_schema=MacroAssessmentCritiqueSchema,
+                    temperature=0.2,
+                    thinking_config=types.ThinkingConfig(thinking_budget=1024),
+                    tools=tools,
+                )
+                response = client.models.generate_content(
+                    model=self.model_name,
+                    contents=prompt_content,
+                    config=fallback_config,
+                )
+            else:
+                raise
 
         if not response.text:
             raise ValueError("Empty response from Gemini during macroeconomic critique.")
@@ -821,8 +877,9 @@ app = FastAPI(
     title="GovSim AI — Fiscal Policy & 2027 Budget Microsimulation Engine",
     description=(
         "Microservice 1 (`fiscal_ai_engine`): Decomposes natural language policy proposals via "
-        "`gemini-3.8-flash` and executes deterministic microsimulations on the German Federal Budget "
-        "2027 Government Draft (Regierungsentwurf 2027)."
+        "OpenAI (`gpt-6-luna`, `gpt-6.2-sol`) and Google Gemini (`gemini-4-hydrogen`, `gemini-4-neon`) "
+        "and executes deterministic microsimulations on the German Federal Budget (2027 Draft) "
+        "and Spanish State Budget (2027 Est.)."
     ),
     version="2.0.0",
     docs_url="/docs",
@@ -927,24 +984,35 @@ async def get_model_info(
         "provider": extractor.get_provider(),
         "available_models": [
             {
-                "id": "gpt-6.1-terra",
-                "name": "GPT-6.1-Terra (OpenAI)",
-                "provider": "openai",
-                "description": "Frontier high-capacity document processing model specialized in multi-page packages",
-                "recommended": True,
-            },
-            {
                 "id": "gpt-6-luna",
                 "name": "GPT-6-Luna (OpenAI)",
                 "provider": "openai",
-                "description": "Standard European-compliant reasoning model with OpenAI web search",
+                "access": "standard",
+                "description": "Standard OpenAI reasoning model available to all users with Low, Medium, and High reasoning.",
+                "recommended": True,
+            },
+            {
+                "id": "gpt-6.2-sol",
+                "name": "GPT-6.2-Sol (OpenAI)",
+                "provider": "openai",
+                "access": "premium",
+                "description": "Premium frontier OpenAI model for complex policy packages and deep fiscal analysis.",
                 "recommended": False,
             },
             {
-                "id": "gemini-3.8-flash",
-                "name": "Gemini 3.8 Flash (Google)",
+                "id": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen (Google)",
                 "provider": "google",
-                "description": "Google DeepMind structured outputs with live Google Search grounding",
+                "access": "logged_in",
+                "description": "Google DeepMind structured reasoning model available to signed-in users with Google Search grounding.",
+                "recommended": False,
+            },
+            {
+                "id": "gemini-4-neon",
+                "name": "Gemini 4 Neon (Google)",
+                "provider": "google",
+                "access": "premium",
+                "description": "Premium Google DeepMind reasoning model for high-complexity econometric modeling.",
                 "recommended": False,
             },
         ],
@@ -1020,16 +1088,16 @@ async def simulate_policy(
     extractor: UnifiedPolicyExtractor = Depends(get_policy_extractor),
 ) -> SimulationResult:
     """Interpret a policy proposal and compute 2027 budget impacts for DE or ES."""
+    active_model = request.model_override or extractor.model_name
     try:
         baseline_obj = BASELINES_BY_COUNTRY.get(request.country_code, GERMANY_2027_DRAFT_BASELINE)
         simulator = FiscalSimulator(baseline=baseline_obj)
-        model_to_use = request.model_override or extractor.model_name
         extracted_policy, extraction_mode, grounded_citations = extractor.extract_policy(
             raw_prompt=request.raw_prompt,
             enable_search_grounding=request.enable_search_grounding,
             reasoning_effort=request.reasoning_effort or "low",
             current_baseline=request.current_baseline_override,
-            model_override=model_to_use,
+            model_override=active_model,
             country_code=request.country_code,
         )
 
@@ -1043,7 +1111,7 @@ async def simulate_policy(
             proposal_id=request.proposal_id,
             current_baseline_override=request.current_baseline_override,
             extraction_mode=extraction_mode,
-            model_used=model_to_use,
+            model_used=active_model,
             extra_citations=grounded_citations,
         )
         return result
@@ -1053,6 +1121,21 @@ async def simulate_policy(
             detail=f"Invalid policy simulation parameters: {val_err}",
         ) from val_err
     except Exception as exc:
+        err_name = type(exc).__name__.lower()
+        err_msg = str(exc).lower()
+        if (
+            "remoteprotocolerror" in err_name
+            or "connecterror" in err_name
+            or "timeout" in err_name
+            or "disconnected" in err_msg
+            or "timeout" in err_msg
+            or "timed out" in err_msg
+        ):
+            logger.warning("Upstream AI provider error for %s: %s", active_model, exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Upstream AI provider ({active_model}) disconnected or timed out. Please retry or switch models in Settings.",
+            ) from exc
         logger.exception("Unhandled error during policy simulation")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

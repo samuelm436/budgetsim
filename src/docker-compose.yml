@@ -16,7 +16,7 @@ services:
       - ACTIVE_MODEL=${ACTIVE_MODEL:-gpt-6-luna}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-4-hydrogen}
       - KEYCLOAK_GOOGLE_CLIENT_ID=${KEYCLOAK_GOOGLE_CLIENT_ID:-}
       - KEYCLOAK_GOOGLE_CLIENT_SECRET=${KEYCLOAK_GOOGLE_CLIENT_SECRET:-}
       - KEYCLOAK_APPLE_CLIENT_ID=${KEYCLOAK_APPLE_CLIENT_ID:-}
@@ -43,7 +43,7 @@ services:
       - ACTIVE_MODEL=${ACTIVE_MODEL:-gpt-6-luna}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-4-hydrogen}
       - LOG_LEVEL=INFO
     volumes:
       - ./fiscal_ai_engine:/app/fiscal_ai_engine

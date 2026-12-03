@@ -41,7 +41,7 @@ flowchart LR
     DB[("SQLite 3<br/>users, saved_scenarios,<br/>daily_usage, app_settings")]
     KC["Keycloak 26 IAM (:8080)<br/>OIDC / OAuth2 / RBAC"]
     FA["Fiscal AI Engine (:8000)<br/>Python + FastAPI + Pydantic v2<br/>• LLM Policy Deconstructor<br/>• Zero-Base Macro Auditor<br/>• NumPy 10-Decile Core"]
-    LLM["External LLMs & Search<br/>OpenAI (gpt-6-luna, gpt-6.1-terra)<br/>Google GenAI (gemini-3.8-flash)"]
+    LLM["External LLMs & Search<br/>OpenAI (gpt-6-luna, gpt-6.2-sol)<br/>Google GenAI (gemini-4-hydrogen, gemini-4-neon)"]
 
     SPA <-->|"REST JSON + JWT"| GW
     GW <--> DB
@@ -65,7 +65,7 @@ flowchart LR
 - **Containerized Run**:
   - **Docker** & **Docker Compose** v2+
 - **API Credentials**:
-  - `OPENAI_API_KEY` (for `gpt-6-luna` and `gpt-6.1-terra`) and/or `GEMINI_API_KEY` (for `gemini-3.8-flash`).
+  - `OPENAI_API_KEY` (for `gpt-6-luna` and `gpt-6.2-sol`) and/or `GEMINI_API_KEY` (for `gemini-4-hydrogen` and `gemini-4-neon`).
 
 ---
 
@@ -78,7 +78,7 @@ Create a `.env` file in `src/` (or the repository root) from `.env.example`:
 OPENAI_API_KEY=your_openai_api_key_here
 GEMINI_API_KEY=your_gemini_api_key_here
 ACTIVE_MODEL=gpt-6-luna
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-4-hydrogen
 
 # Gateway & Microservice Routing
 PORT=3000

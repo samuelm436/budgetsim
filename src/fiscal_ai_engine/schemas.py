@@ -321,11 +321,11 @@ class SimulationRequest(BaseModel):
     )
     reasoning_effort: Optional[Literal["low", "medium", "high"]] = Field(
         default="low",
-        description="Reasoning effort level for OpenAI reasoning models like GPT-6-Luna (low, medium, high).",
+        description="Reasoning effort level across OpenAI and Google Gemini models (low, medium, high).",
     )
     model_override: Optional[str] = Field(
         default=None,
-        description="Optional model identifier override (e.g. gpt-6.1-terra for document packages).",
+        description="Optional model identifier override (gpt-6-luna, gpt-6.2-sol, gemini-4-hydrogen, gemini-4-neon).",
     )
 
 
@@ -516,8 +516,8 @@ class SimulationMetadata(BaseModel):
         ..., description="How the natural language prompt was translated into policy parameters."
     )
     model_used: str = Field(
-        default="gemini-3.8-flash",
-        description="Gemini model identifier used for structured extraction.",
+        default="gpt-6-luna",
+        description="LLM model identifier used for structured extraction.",
     )
     formulas_applied: List[str] = Field(
         ..., description="LaTeX / mathematical formulas evaluated by the deterministic simulator."

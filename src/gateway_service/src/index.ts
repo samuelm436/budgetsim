@@ -328,6 +328,63 @@ const FISCAL_ENGINE_URL =
   process.env.FISCAL_ENGINE_URL ?? "http://localhost:8000";
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS ?? 120000);
 
+export interface ModelDefinition {
+  id: string;
+  name: string;
+  provider: "openai" | "google";
+  access: "standard" | "logged_in" | "premium";
+  description: string;
+  recommended?: boolean;
+}
+
+export const MODEL_CATALOG: ModelDefinition[] = [
+  {
+    id: "gpt-6-luna",
+    name: "GPT-6-Luna (OpenAI)",
+    provider: "openai",
+    access: "standard",
+    description: "Standard OpenAI reasoning model available to all users with Low, Medium, and High reasoning.",
+    recommended: true,
+  },
+  {
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2-Sol (OpenAI)",
+    provider: "openai",
+    access: "premium",
+    description: "Premium frontier OpenAI model for complex policy packages and deep fiscal analysis.",
+    recommended: false,
+  },
+  {
+    id: "gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen (Google)",
+    provider: "google",
+    access: "logged_in",
+    description: "Google DeepMind structured reasoning model available to signed-in users with Google Search grounding.",
+    recommended: false,
+  },
+  {
+    id: "gemini-4-neon",
+    name: "Gemini 4 Neon (Google)",
+    provider: "google",
+    access: "premium",
+    description: "Premium Google DeepMind reasoning model for high-complexity econometric modeling.",
+    recommended: false,
+  },
+];
+
+export const VALID_MODEL_IDS = MODEL_CATALOG.map((m) => m.id);
+
+export function getModelDefinition(modelId?: string): ModelDefinition | undefined {
+  if (!modelId) return undefined;
+  return MODEL_CATALOG.find((m) => m.id === modelId);
+}
+
+export function isModelAllowedForTier(modelDef: ModelDefinition, tier: UserTier): boolean {
+  if (modelDef.access === "standard") return true;
+  if (modelDef.access === "logged_in") return tier !== "guest";
+  return tier === "pro" || tier === "expert";
+}
+
 const proposalRegistry = new Map<string, GatewayProposalEnvelope>();
 
 const activeBudgetState: ActiveBudgetState = {
@@ -582,32 +639,82 @@ async function handleProposeScenario(
   // Tier limit check & rate limiting
   await optionalAuthHook(request, reply);
   const user = request.user;
-  const tier: UserTier = user ? user.tier : "guest";
+  const isAdmin = user ? (user.role === "admin" || isAdminEmail(user.email)) : false;
+  const effectiveTier: UserTier = user ? (isAdmin ? "expert" : user.tier) : "guest";
   const identifier = request.clientIdentifier || "guest_ip:127.0.0.1";
 
   await ensureInitialBudgetLoaded();
   const validatedPayload = validateScenarioRequest(request.body);
 
   const isPackageUpload = Boolean(validatedPayload.is_package_upload);
-  const isProQuery =
-    isPackageUpload ||
-    validatedPayload.reasoning_effort === "medium" ||
-    validatedPayload.reasoning_effort === "high" ||
-    Boolean(validatedPayload.enable_search_grounding);
 
-  if (isProQuery && (tier === "guest" || tier === "free")) {
+  // Resolve requested or default model against canonical 4-model catalog
+  let modelDef: ModelDefinition | undefined;
+  if (validatedPayload.model_name) {
+    modelDef = getModelDefinition(validatedPayload.model_name.trim());
+    if (!modelDef) {
+      throw new GatewayHttpError(
+        400,
+        "INVALID_MODEL",
+        `Unsupported model '${validatedPayload.model_name}'. Available models: ${VALID_MODEL_IDS.join(", ")}.`
+      );
+    }
+  } else if (isPackageUpload) {
+    modelDef = getModelDefinition("gpt-6.2-sol")!;
+  } else {
+    const storedDefault = getSetting("active_model", "gpt-6-luna");
+    const candidateDef = getModelDefinition(storedDefault) || getModelDefinition("gpt-6-luna")!;
+    modelDef = isModelAllowedForTier(candidateDef, effectiveTier)
+      ? candidateDef
+      : getModelDefinition("gpt-6-luna")!;
+  }
+
+  // Enforce model & feature tier access rules
+  if (modelDef.access === "logged_in" && effectiveTier === "guest") {
     return reply.status(403).send({
       error: {
-        code: "PRO_QUERY_RESTRICTED",
-        message:
-          "Pro queries (Medium/High reasoning, Web Search, or Document Upload) require a Pro or Expert account. Please switch to Low reasoning without Web Search in Settings or upgrade your account.",
-        tier,
+        code: "MODEL_REQUIRES_LOGIN",
+        message: "Gemini 4 Hydrogen is available when signed in. Sign in or create a free account to use it.",
+        tier: effectiveTier,
       },
     });
   }
 
-  const queryCost = isPackageUpload ? 3 : (validatedPayload.query_cost || 1);
-  const usageCheck = checkAndIncrementUsage(identifier, tier, isProQuery, queryCost);
+  if (modelDef.access === "premium" && (effectiveTier === "guest" || effectiveTier === "free")) {
+    return reply.status(403).send({
+      error: {
+        code: "PREMIUM_MODEL_RESTRICTED",
+        message: "Premium models (GPT-6.2-Sol, Gemini 4 Neon) require a Pro or Expert account.",
+        tier: effectiveTier,
+      },
+    });
+  }
+
+  if ((isPackageUpload || validatedPayload.enable_search_grounding) && (effectiveTier === "guest" || effectiveTier === "free")) {
+    return reply.status(403).send({
+      error: {
+        code: "PRO_QUERY_RESTRICTED",
+        message: "Live Web Search grounding and document uploads require a Pro or Expert account.",
+        tier: effectiveTier,
+      },
+    });
+  }
+
+  const isProQuery =
+    isPackageUpload ||
+    modelDef.access === "premium" ||
+    Boolean(validatedPayload.enable_search_grounding);
+
+  // Hidden internal credit deduction: low = 1, medium = 2, high = 3
+  const reasoningCost =
+    validatedPayload.reasoning_effort === "high"
+      ? 3
+      : validatedPayload.reasoning_effort === "medium"
+      ? 2
+      : 1;
+  const queryCost = isPackageUpload ? Math.max(3, reasoningCost) : reasoningCost;
+
+  const usageCheck = checkAndIncrementUsage(identifier, effectiveTier, isProQuery, queryCost);
   if (!usageCheck.allowed) {
     return reply.status(429).send({
       error: {
@@ -615,6 +722,7 @@ async function handleProposeScenario(
         message: usageCheck.message,
         tier: usageCheck.tier,
         is_pro_query: usageCheck.is_pro_query,
+        quota_type: usageCheck.is_pro_query ? "pro" : "normal",
         current_count: usageCheck.current_count,
         max_limit: usageCheck.max_limit,
         pro_queries_used: usageCheck.pro_queries_used,
@@ -629,10 +737,8 @@ async function handleProposeScenario(
     });
   }
 
-  // Set rate-limiting & tier headers
+  // Keep credit counts hidden from headers
   reply.header("X-GovSim-Tier", usageCheck.tier);
-  reply.header("X-GovSim-Queries-Remaining", usageCheck.remaining.toString());
-  reply.header("X-GovSim-Queries-Limit", usageCheck.max_limit.toString());
 
   const currentBaselineOverride =
     validatedPayload.build_on_active_diagram &&
@@ -640,11 +746,7 @@ async function handleProposeScenario(
       ? activeBudgetState.active_summary
       : undefined;
 
-  const modelToUse =
-    validatedPayload.model_name ||
-    (isPackageUpload
-      ? "gpt-6.1-terra"
-      : getSetting("active_model", "gpt-6-luna"));
+  const modelToUse = modelDef.id;
 
   const controller = new AbortController();
   const timeoutHandle = setTimeout(
@@ -821,15 +923,19 @@ server.post("/api/chat/upload-package", async (request: FastifyRequest, reply: F
     ? `[Uploaded Legislative & Reform Document: ${filename}]\n\nMandate: Analyze this comprehensive reform package and model its full structural impact across the Spanish public finance architecture (consolidating effects across Central State, Autonomous Communities CC.AA. via LOFCA/SFA transfers, and Social Security INSS/TGSS/SEPE into the canonical Spanish budget categories — never set regional or social security fiscal reforms to 0.0). Always think independently: critically audit and recalculate every claimed revenue, transfer cost, behavioral elasticity, and subsidy cut from first principles rather than blindly accepting the document's self-reported outcomes:\n\n${extractedText}`
     : `[Uploaded Legislative & Reform Document: ${filename}]\n\nMandate: Analyze this comprehensive reform package and model its full structural impact across the German public finance architecture (consolidating effects across Bund, Länder/Kommunen via Finanzausgleich/Konnexität, and Social Security RV/ALV/GKV into the canonical budget categories — never set sub-federal or social security fiscal reforms to 0.0). Always think independently: critically audit and recalculate every claimed revenue, transfer cost (especially Negative Income Tax / Sockel break-even phase-out credits), deferral (e.g. 20-year corporate inheritance tax installments), and subsidy cut from first principles rather than blindly accepting the document's self-reported outcomes:\n\n${extractedText}`;
 
+  const requestedModel =
+    typeof body.model_name === "string" && getModelDefinition(body.model_name.trim())
+      ? body.model_name.trim()
+      : "gpt-6.2-sol";
+
   request.body = {
     raw_prompt: policyPrompt,
     country_code: targetCountry === "ES" ? "ES" : "DE",
     build_on_active_diagram: body.build_on_active_diagram !== false,
     enable_search_grounding: Boolean(body.enable_search_grounding),
     reasoning_effort: body.reasoning_effort || "low",
-    model_name: "gpt-6.1-terra",
+    model_name: requestedModel,
     is_package_upload: true,
-    query_cost: 3,
   };
 
   return handleProposeScenario(request, reply);
@@ -1671,7 +1777,8 @@ server.get("/api/auth/me", async (request: FastifyRequest, reply: FastifyReply) 
   const is_admin = user ? (user.role === "admin" || isAdminEmail(user.email)) : false;
   const tier: UserTier = user ? (is_admin ? "expert" : user.tier) : "guest";
   const identifier = request.clientIdentifier || "guest_ip:127.0.0.1";
-  const activeModel = getSetting("active_model", "gpt-6-luna");
+  const storedModel = getSetting("active_model", "gpt-6-luna");
+  const activeModel = VALID_MODEL_IDS.includes(storedModel) ? storedModel : "gpt-6-luna";
 
   if (user) {
     const rawIp =
@@ -1689,6 +1796,7 @@ server.get("/api/auth/me", async (request: FastifyRequest, reply: FastifyReply) 
     is_admin,
     tier,
     active_model: activeModel,
+    available_models: MODEL_CATALOG,
     usage: {
       current_count: usage.current_count,
       max_limit: usage.max_limit,
@@ -1765,7 +1873,7 @@ server.get("/api/admin/model", async (request: FastifyRequest, reply: FastifyRep
 
 /**
  * POST /api/admin/model
- * Dynamically switches the active AI model (e.g. GPT-6-Luna, Gemini 3.8 Flash, etc.)
+ * Dynamically switches the active AI model (gpt-6-luna, gpt-6.2-sol, gemini-4-hydrogen, gemini-4-neon).
  */
 server.post("/api/admin/model", async (request: FastifyRequest, reply: FastifyReply) => {
   await requireAdminHook(request, reply);
@@ -1775,6 +1883,13 @@ server.post("/api/admin/model", async (request: FastifyRequest, reply: FastifyRe
 
   if (!modelName) {
     throw new GatewayHttpError(400, "MISSING_MODEL", "model_name is required.");
+  }
+  if (!VALID_MODEL_IDS.includes(modelName)) {
+    throw new GatewayHttpError(
+      400,
+      "INVALID_MODEL",
+      `Unsupported model '${modelName}'. Valid models: ${VALID_MODEL_IDS.join(", ")}.`
+    );
   }
 
   setSetting("active_model", modelName);
@@ -2053,7 +2168,8 @@ export async function startServer(): Promise<FastifyInstance> {
   // Synchronize stored model & API key from SQLite to Fiscal AI Engine
   setTimeout(async () => {
     try {
-      const storedModel = getSetting("active_model", "gpt-6-luna");
+      const storedRaw = getSetting("active_model", "gpt-6-luna");
+      const storedModel = VALID_MODEL_IDS.includes(storedRaw) ? storedRaw : "gpt-6-luna";
       const storedKey = getSetting("openai_api_key", undefined);
       if (storedModel || storedKey) {
         await fetch(`${FISCAL_ENGINE_URL}/api/v1/model`, {

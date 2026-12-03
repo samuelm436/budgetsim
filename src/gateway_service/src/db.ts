@@ -80,28 +80,28 @@ export const TIER_LIMITS: Record<
     daily_pro_queries: 0,
     daily_normal_queries: 3,
     max_saves: 0,
-    label: "Guest (3 Queries/Day)",
+    label: "Guest",
   },
   free: {
     daily_queries: 10,
     daily_pro_queries: 0,
     daily_normal_queries: 10,
     max_saves: 5,
-    label: "Free Tier (10 Queries/Day)",
+    label: "Free Tier",
   },
   pro: {
     daily_queries: 100, // 20 Pro + 80 Normal
     daily_pro_queries: 20,
     daily_normal_queries: 80,
     max_saves: Infinity,
-    label: "Pro Tier (20 Pro + 80 Normal Queries/Day)",
+    label: "Pro Tier",
   },
   expert: {
     daily_queries: Infinity,
     daily_pro_queries: 100,
     daily_normal_queries: Infinity,
     max_saves: Infinity,
-    label: "Expert Tier (100 Pro + Unlimited Normal)",
+    label: "Expert Tier",
   },
 };
 
@@ -247,9 +247,10 @@ export function initDatabase(): void {
     db.exec("UPDATE users SET tier = 'expert' WHERE tier = 'business'");
   } catch {}
 
-  // Ensure default active_model is set to gpt-6-luna
+  // Ensure default active_model is set to a valid model in the current lineup
+  const validModels = ["gpt-6-luna", "gpt-6.2-sol", "gemini-4-hydrogen", "gemini-4-neon"];
   const currentModel = getSetting("active_model");
-  if (!currentModel) {
+  if (!currentModel || !validModels.includes(currentModel)) {
     setSetting("active_model", "gpt-6-luna");
   }
 
@@ -396,7 +397,7 @@ export function checkAndIncrementUsage(
   const currentPro = existing ? (existing.pro_query_count || 0) : 0;
   const currentNormal = existing ? (existing.normal_query_count || 0) : 0;
 
-  // Check Pro Query permissions (Only Pro and Expert can run Pro queries)
+  // Check Pro Query permissions (Only Pro and Expert can run Pro/premium queries)
   if (isProQuery && (tier === "guest" || tier === "free")) {
     return {
       allowed: false,
@@ -413,7 +414,7 @@ export function checkAndIncrementUsage(
       remaining: Math.max(0, limits.daily_queries - currentTotal),
       reset_in_hours: resetInHours,
       message:
-        "Pro queries (Medium/High reasoning or Web Search) require a Pro or Expert account. Please switch to Low reasoning without Web Search or upgrade your tier.",
+        "Premium models (GPT-6.2-Sol, Gemini 4 Neon) and live Web Search require a Pro or Expert account.",
     };
   }
 
@@ -434,7 +435,7 @@ export function checkAndIncrementUsage(
         normal_queries_remaining: 0,
         remaining: 0,
         reset_in_hours: resetInHours,
-        message: `Guest daily preview limit reached (${currentTotal}/3 queries used). Create a free account in 5 seconds for 10 daily queries and automatic draft saving!`,
+        message: "Guest daily simulation limit reached. Create a free account in 5 seconds for higher daily capacity and automatic draft saving!",
       };
     }
   } else if (tier === "free") {
@@ -453,7 +454,7 @@ export function checkAndIncrementUsage(
         normal_queries_remaining: 0,
         remaining: 0,
         reset_in_hours: resetInHours,
-        message: `Free daily simulation limit reached (${currentTotal}/10 queries used today). Quota resets at 00:00 UTC, or upgrade to Pro for 20 Pro and 80 Normal queries/day.`,
+        message: "Free daily simulation quota reached. Quota resets at 00:00 UTC, or upgrade to Pro for higher capacity and premium models.",
       };
     }
   } else if (tier === "pro") {
@@ -473,7 +474,7 @@ export function checkAndIncrementUsage(
           normal_queries_remaining: Math.max(0, 80 - currentNormal),
           remaining: Math.max(0, 80 - currentNormal),
           reset_in_hours: resetInHours,
-          message: `Daily Pro query limit reached (${currentPro}/20 Pro queries used). You can continue using your 80 Normal queries (Low reasoning, Web Search off) today, or upgrade to Expert for 100 Pro queries/day.`,
+          message: "Daily premium simulation quota reached. You can continue using standard models without Web Search today, or upgrade to Expert for higher capacity.",
         };
       }
     } else {
@@ -492,7 +493,7 @@ export function checkAndIncrementUsage(
           normal_queries_remaining: 0,
           remaining: Math.max(0, 20 - currentPro),
           reset_in_hours: resetInHours,
-          message: `Daily Normal query limit reached (${currentNormal}/80 normal queries used today). Quota resets at 00:00 UTC.`,
+          message: "Daily standard simulation quota reached. Quota resets at 00:00 UTC.",
         };
       }
     }
@@ -513,7 +514,7 @@ export function checkAndIncrementUsage(
           normal_queries_remaining: Infinity,
           remaining: Infinity,
           reset_in_hours: resetInHours,
-          message: `Daily Pro query limit reached (${currentPro}/100 Pro queries used). You still have unlimited Normal queries (Low reasoning, Web Search off) available today.`,
+          message: "Daily premium simulation quota reached. Standard models without Web Search remain available today.",
         };
       }
     }

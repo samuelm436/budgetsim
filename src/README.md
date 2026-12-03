@@ -31,9 +31,9 @@ cp .env.example .env
 ```
 
 Required / supported variables:
-- `OPENAI_API_KEY` — OpenAI API key for `gpt-6-luna` and `gpt-6.1-terra`
-- `GEMINI_API_KEY` — Google Gemini API key for `gemini-3.8-flash`
-- `ACTIVE_MODEL` — Default model (`gpt-6-luna`, `gpt-6.1-terra`, or `gemini-3.8-flash`)
+- `OPENAI_API_KEY` — OpenAI API key for `gpt-6-luna` and `gpt-6.2-sol`
+- `GEMINI_API_KEY` — Google Gemini API key for `gemini-4-hydrogen` and `gemini-4-neon`
+- `ACTIVE_MODEL` — Default model (`gpt-6-luna`, `gpt-6.2-sol`, `gemini-4-hydrogen`, or `gemini-4-neon`)
 - `PORT` — Gateway HTTP port (default `3000`)
 - `FISCAL_ENGINE_URL` — Internal FastAPI URL (default `http://127.0.0.1:8000`)
 - `DB_PATH` — SQLite file path (default `./data/govsim.sqlite3`)
