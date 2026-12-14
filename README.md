@@ -22,8 +22,7 @@ budgetsim/
 │   ├── scripts/                           # Admin role utility script
 │   ├── .env.example                       # Environment variable template
 │   ├── Dockerfile.all-in-one              # Unified container bundling FastAPI + Fastify + Keycloak + SQLite
-│   ├── docker-compose.yml                 # Supports default all-in-one & `--profile split` topologies
-│   ├── start.js                           # Unified local dev launcher
+│   ├── docker-compose.yml                 # Default All-in-One standard deployment (+ optional `--profile split`)
 │   └── README.md                          # Source-level setup & API verification guide
 ├── .env.example                           # Root environment template
 ├── .gitignore                             # Excludes node_modules, dist, .venv, __pycache__, *.sqlite3, .env, *.zip
@@ -86,6 +85,7 @@ FISCAL_ENGINE_URL=http://127.0.0.1:8000
 UPSTREAM_TIMEOUT_MS=120000
 DB_PATH=./data/govsim.sqlite3
 JWT_SECRET=govsim-ai-secret-key-2027-change-in-production
+INTERNAL_API_KEY=govsim-internal-service-key-2027
 LOG_LEVEL=INFO
 
 # Optional Keycloak OIDC Federation
@@ -100,7 +100,25 @@ KEYCLOAK_ADMIN_PASSWORD=admin
 
 ## Installation & Starting Services
 
-### Option A: Local Two-Terminal Setup (Recommended for Evaluation)
+### Standard Method: All-in-One Docker Container (Recommended)
+
+The standard installation runs the complete stack (**Python FastAPI Engine + Node.js Fastify Gateway + Keycloak 26 IAM + persistent SQLite volume**) inside a single container:
+
+```bash
+cd src
+docker compose up --build
+```
+
+- **Web Client & API Gateway**: **[http://localhost:3000](http://localhost:3000)**
+- **Python FastAPI OpenAPI / Swagger Docs**: **[http://localhost:8000/docs](http://localhost:8000/docs)**
+- **Keycloak IAM Admin Console**: **[http://localhost:8080](http://localhost:8080)** (`admin` / `admin`)
+- **Persistent Data**: Stored on the host inside `src/data/` (`govsim.sqlite3` and Keycloak H2).
+
+*(Optional split multi-container mode for service-by-service development: `docker compose --profile split up --build`.)*
+
+---
+
+### Option A: Local Two-Terminal Setup (Without Docker)
 
 1. **Install Python Dependencies & Start Backend Engine (`fiscal_ai_engine` on Port 8000)**
    ```bash
@@ -124,69 +142,62 @@ KEYCLOAK_ADMIN_PASSWORD=admin
    ```
    *(Or use `npm run dev` during active development.)*
 
-3. **Access the Web Client**  
+3. **Access the Web Client**
    Open **[http://localhost:3000](http://localhost:3000)** in your browser. Use the **DE / ES flag switcher** in the executive toolbar to toggle live between the Germany 2027 Draft and Spain 2027 Estimated Budget.
 
 ---
 
-### Option B: Unified Single-Command Local Launcher
+## Authentication & Protected APIs
 
-After installing `pip install -r src/fiscal_ai_engine/requirements.txt` (in `.venv`) and `npm --prefix src/gateway_service install`:
-```bash
-node src/start.js
-```
-This launches the Python FastAPI engine (`:8000`), Fastify Gateway (`:3000`), and Keycloak (`:8080`, if installed via `node src/keycloak/setup-keycloak.js`) together.
+GovSim AI enforces defense-in-depth authentication across both microservices:
 
----
-
-### Option C: Docker & Docker Compose
-
-1. **All-in-One Container (FastAPI + Fastify + Keycloak + SQLite)**
-   ```bash
-   cd src
-   docker compose up --build
-   ```
-   - Web Application & API Gateway: **[http://localhost:3000](http://localhost:3000)**
-   - Keycloak Admin Console: **[http://localhost:8080](http://localhost:8080)** (`admin` / `admin`)
-   - SQLite & Keycloak data persist on the host inside `./data/`.
-
-2. **Split Multi-Container Topology**
-   ```bash
-   cd src
-   docker compose --profile split up --build
-   ```
-   - `fiscal_ai_engine`: `http://localhost:8000`
-   - `gateway_service`: `http://localhost:3001`
-   - `keycloak`: `http://localhost:8081`
+- **Signed Bearer JWT + Bcrypt Passwords**: Local accounts (`/api/auth/register`, `/api/auth/login`) hash credentials with `bcryptjs` and issue 7-day signed HS256 JWTs (`JWT_SECRET`).
+- **Keycloak 26 OIDC Federation**: External Bearer tokens are verified live against Keycloak's OIDC `userinfo` endpoint (`/api/auth/keycloak/login` & `/callback`).
+- **Role-Based & Tier-Based Access Control (RBAC)**:
+  - **Public / Guest**: `/health`, `/api/diagram/*`, `/api/scenarios/run` (standard model `gpt-6-luna`, `low` reasoning only).
+  - **Protected User APIs (`requireAuthHook` → `401 Unauthorized` without valid JWT)**: `/api/scenarios/saves/*`, `/api/scenarios`, `/api/packages/assess`, `/api/packages/apply-corrections`, `/api/packages/export`, `/api/packages/import`, and `/api/chat/upload-package` (`403` unless `expert`/`admin`).
+  - **Protected Admin APIs (`requireAdminHook` → `401` / `403 Forbidden`)**: `/api/admin/model`, `/api/auth/tier`, `/api/auth/social`.
+  - **Protected Internal Microservice API (`X-Internal-API-Key` → `401 Unauthorized`)**: Direct compute endpoints on `fiscal_ai_engine` (`POST /api/v1/simulate`, `/api/v1/assess-package`, `/api/v1/extract-document`, `/api/v1/model`).
 
 ---
 
 ## Testing & Verifying the APIs
 
-Once both services are running, verify health, baselines, country switching, and simulations:
+Once both services are running, verify health, protected endpoints, baselines, country switching, and simulations:
 
 ```bash
 # 1. Gateway & Upstream Health Check
 curl http://localhost:3000/health
 
-# 2. Fetch Germany 2027 & Spain 2027 Baselines from Python Engine
+# 2. Verify Protected API Rejects Unauthenticated Access (Returns 401 Unauthorized)
+curl -i http://localhost:3000/api/scenarios/saves
+
+# 3. Register User & Capture Bearer JWT
+curl -X POST http://localhost:3000/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"analyst@example.com","password":"password123","name":"Fiscal Analyst"}'
+
+# 4. Call Protected Endpoint With Valid JWT (Returns 200 OK)
+curl http://localhost:3000/api/scenarios/saves \
+  -H "Authorization: Bearer <YOUR_JWT_TOKEN>"
+
+# 5. Fetch Germany 2027 & Spain 2027 Baselines from Python Engine
 curl "http://127.0.0.1:8000/api/v1/baseline?country_code=DE"
 curl "http://127.0.0.1:8000/api/v1/baseline?country_code=ES"
 
-# 3. Switch Active Country Baseline to Spain (ES) via Gateway
+# 6. Switch Active Country Baseline to Spain (ES) via Gateway & Run Simulation
 curl -X POST http://localhost:3000/api/diagram/country \
   -H "Content-Type: application/json" \
   -d '{"country_code":"ES"}'
 
-# 4. Run a Policy Reform Simulation on Spain 2027
 curl -X POST http://localhost:3000/api/scenarios/run \
   -H "Content-Type: application/json" \
   -d '{"raw_prompt":"Increase defense spending by 5B EUR and cut IRPF by 3B EUR","country_code":"ES"}'
 
-# 5. Inspect Saved Scenarios & Auth Endpoints (requires Bearer JWT from /api/auth/register or /api/auth/login)
-curl -X POST http://localhost:3000/api/auth/register \
+# 7. Verify Python Internal Endpoint Rejects Missing API Key (Returns 401 when INTERNAL_API_KEY is set)
+curl -i -X POST http://127.0.0.1:8000/api/v1/model \
   -H "Content-Type: application/json" \
-  -d '{"email":"analyst@example.com","password":"password123","name":"Fiscal Analyst"}'
+  -d '{"model_name":"gpt-6-luna"}'
 ```
 
 ---

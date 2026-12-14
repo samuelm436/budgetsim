@@ -2,7 +2,7 @@
 # GovSim AI — Single Unified All-in-One Container
 # ==============================================================================
 # Bundles:
-# 1. FastAPI Fiscal AI Engine (Python 3.12) on internal port 8000
+# 1. FastAPI Fiscal AI Engine (Python 3.12) on port 8000
 # 2. Keycloak 26.0 (Open-Source Identity Provider with embedded H2) on port 8080
 # 3. Fastify Web Application & API Gateway (Node.js 22 LTS) on port 3000
 # 4. Embedded SQLite & Keycloak Database storage persisted in /app/data volume
@@ -74,6 +74,7 @@ ENV PORT=3000 \
     KC_HTTP_ENABLED=true \
     KC_HEALTH_ENABLED=true \
     DB_PATH=/app/data/govsim.sqlite3 \
+    INTERNAL_API_KEY=govsim-internal-service-key-2027 \
     NODE_ENV=production
 
 # 6. Supervisord configuration to orchestrate all microservices
@@ -83,7 +84,7 @@ logfile=/dev/null\n\
 pidfile=/tmp/supervisord.pid\n\
 \n\
 [program:fiscal_engine]\n\
-command=/app/.venv/bin/uvicorn fiscal_ai_engine.main:app --host 127.0.0.1 --port 8000\n\
+command=/app/.venv/bin/uvicorn fiscal_ai_engine.main:app --host 0.0.0.0 --port 8000\n\
 directory=/app\n\
 autostart=true\n\
 autorestart=true\n\
@@ -120,7 +121,7 @@ RUN chmod +x /app/entrypoint.sh
 # Persist all data in /app/data (SQLite + Keycloak H2)
 VOLUME ["/app/data"]
 
-# Expose Web App & Gateway (3000) and Keycloak IAM (8080)
-EXPOSE 3000 8080
+# Expose Web App & Gateway (3000), FastAPI Docs/Engine (8000), and Keycloak IAM (8080)
+EXPOSE 3000 8000 8080
 
 ENTRYPOINT ["/app/entrypoint.sh"]

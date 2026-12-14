@@ -38,10 +38,25 @@ Required / supported variables:
 - `FISCAL_ENGINE_URL` — Internal FastAPI URL (default `http://127.0.0.1:8000`)
 - `DB_PATH` — SQLite file path (default `./data/govsim.sqlite3`)
 - `JWT_SECRET` — Secret used to sign session JWTs
+- `INTERNAL_API_KEY` — Shared secret protecting internal FastAPI endpoints (`X-Internal-API-Key`)
 
 ---
 
-## How to Install Dependencies & Start Locally
+## Standard Installation: All-in-One Docker Container (Recommended)
+
+From inside `src/`:
+
+```bash
+docker compose up --build
+```
+
+This starts the **Python FastAPI Engine (`:8000/docs`)**, **Node.js Fastify Gateway & Web UI (`:3000`)**, **Keycloak 26 IAM (`:8080`, `admin`/`admin`)**, and persistent SQLite storage in `src/data/` inside one container.
+
+*(Optional split multi-container topology: `docker compose --profile split up --build`.)*
+
+---
+
+## Option A: Local Two-Terminal Setup (Without Docker)
 
 ### 1. Start Python Backend (`fiscal_ai_engine`)
 ```bash
@@ -70,36 +85,23 @@ npm start
 ### 3. Access the Web Application
 Open **[http://localhost:3000](http://localhost:3000)** in any modern browser.
 - Switch countries seamlessly using the **DE / ES** flag toggle in the toolbar.
-- Enter policy proposals in the left console or sign up / promote to `expert` to upload multi-page PDF/DOCX reform packages.
-
-### Unified Single-Command Launcher (Optional)
-From inside `src/` (once `.venv` and `gateway_service/node_modules` are installed):
-```bash
-node start.js
-```
+- Enter policy proposals in the left console or sign up to unlock Gemini 4 Hydrogen, Medium reasoning, saved drafts, and protected package endpoints.
 
 ---
 
-## Running with Docker Compose
-
-From inside `src/`:
-
-```bash
-# Single unified container (FastAPI + Fastify + Keycloak + SQLite)
-docker compose up --build
-```
-Or start each microservice as its own isolated container:
-```bash
-docker compose --profile split up --build
-```
-
----
-
-## API Quick Verification Commands
+## API & Auth Quick Verification Commands
 
 ```bash
 # Health check (verifies Gateway + Python Engine + DE & ES support)
 curl http://localhost:3000/health
+
+# Verify protected endpoint rejects unauthenticated calls (401 Unauthorized)
+curl -i http://localhost:3000/api/scenarios/saves
+
+# Register a user to obtain a signed Bearer JWT
+curl -X POST http://localhost:3000/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"analyst@example.com","password":"password123","name":"Fiscal Analyst"}'
 
 # Germany 2027 Draft & Spain 2027 Estimated Baselines
 curl "http://127.0.0.1:8000/api/v1/baseline?country_code=DE"

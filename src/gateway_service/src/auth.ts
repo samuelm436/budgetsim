@@ -134,7 +134,7 @@ export function syncExternalUser(external: {
  */
 export async function parseAndVerifyToken(token: string): Promise<AuthenticatedUser | null> {
   try {
-    // 1. Try internal JWT verification
+    // 1. Verify internal HS256 JWT signed by GovSim Gateway
     const decoded = jwt.verify(token, JWT_SECRET) as AuthTokenPayload;
     if (decoded && decoded.userId) {
       const user = findUserById(decoded.userId);
@@ -150,25 +150,33 @@ export async function parseAndVerifyToken(token: string): Promise<AuthenticatedU
       }
     }
   } catch {
-    // Not a local secret token or expired, try inspecting if Keycloak token
+    // Not a local JWT or expired; fall through to live Keycloak OIDC UserInfo verification
   }
 
+  // 2. Cryptographically delegate verification to Keycloak's OIDC UserInfo endpoint
+  const keycloakUrl = process.env.KEYCLOAK_URL || "http://localhost:8080";
+  const keycloakRealm = process.env.KEYCLOAK_REALM || "govsim";
   try {
-    // 2. Decode token unverified header to see if it's from Keycloak or Google/Apple
-    const unverified = jwt.decode(token) as any;
-    if (unverified && (unverified.iss || unverified.sub)) {
-      const isKeycloak =
-        (unverified.iss && unverified.iss.includes("/realms/")) ||
-        (process.env.KEYCLOAK_URL && unverified.iss && unverified.iss.includes(process.env.KEYCLOAK_URL));
+    const userInfoRes = await fetch(
+      `${keycloakUrl}/realms/${keycloakRealm}/protocol/openid-connect/userinfo`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+    if (userInfoRes.ok) {
+      const info = (await userInfoRes.json()) as any;
+      if (info && info.sub) {
+        const unverified = (jwt.decode(token) as any) || {};
+        const email =
+          info.email ||
+          `${info.preferred_username || info.sub}@keycloak.local`;
+        const name =
+          info.name || info.preferred_username || "Keycloak User";
+        const providerId = String(info.sub);
 
-      if (isKeycloak) {
-        // Extract Keycloak user info
-        const email = unverified.email || `${unverified.preferred_username || unverified.sub}@keycloak.local`;
-        const name = unverified.name || unverified.preferred_username || "Keycloak User";
-        const providerId = unverified.sub;
-
-        // Check realm roles for tier assignments (e.g., 'tier_pro', 'pro', 'tier_business')
-        const roles: string[] = unverified.realm_access?.roles || [];
+        const roles: string[] =
+          info.realm_access?.roles || unverified.realm_access?.roles || [];
         let tier: UserTier = "free";
         if (roles.includes("pro") || roles.includes("tier_pro") || roles.includes("journalist")) {
           tier = "pro";
@@ -195,7 +203,7 @@ export async function parseAndVerifyToken(token: string): Promise<AuthenticatedU
       }
     }
   } catch (kcErr) {
-    console.warn("[Auth] Failed to parse token as Keycloak token:", kcErr);
+    console.warn("[Auth] Keycloak UserInfo verification failed:", kcErr);
   }
 
   return null;
@@ -234,42 +242,45 @@ export async function optionalAuthHook(request: FastifyRequest, _reply: FastifyR
   request.clientIdentifier = `guest_ip:${clientIp}`;
 }
 
+function createAuthError(statusCode: number, code: string, message: string): Error & { statusCode: number; code: string } {
+  const err = new Error(message) as Error & { statusCode: number; code: string };
+  err.statusCode = statusCode;
+  err.code = code;
+  return err;
+}
+
 /**
- * Middleware: Requires the user to be logged in.
+ * Middleware: Requires the user to be logged in. Throws 401 to halt route execution.
  */
 export async function requireAuthHook(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   await optionalAuthHook(request, reply);
   if (!request.user) {
-    reply.status(401).send({
-      error: {
-        code: "UNAUTHORIZED",
-        message: "You must be signed in to perform this action. Register or log in to manage your saved scenarios.",
-      },
-    });
+    throw createAuthError(
+      401,
+      "UNAUTHORIZED",
+      "Authentication required. Please sign in and provide a valid Bearer JWT."
+    );
   }
 }
 
 /**
- * Middleware: Requires the user to have administrator role.
+ * Middleware: Requires the user to have administrator role. Throws 401/403 to halt route execution.
  */
 export async function requireAdminHook(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   await optionalAuthHook(request, reply);
   if (!request.user) {
-    reply.status(401).send({
-      error: {
-        code: "UNAUTHORIZED",
-        message: "Sign in with your administrator account to access this control.",
-      },
-    });
-    return;
+    throw createAuthError(
+      401,
+      "UNAUTHORIZED",
+      "Sign in with your administrator account to access this control."
+    );
   }
 
   if (request.user.role !== "admin") {
-    reply.status(403).send({
-      error: {
-        code: "FORBIDDEN",
-        message: "Access denied. Only the platform administrator (samuelmartin.nh16@gmail.com) can manage models and testing controls.",
-      },
-    });
+    throw createAuthError(
+      403,
+      "FORBIDDEN",
+      "Administrator role required to access this protected endpoint."
+    );
   }
 }

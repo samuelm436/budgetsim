@@ -337,6 +337,15 @@ const FISCAL_ENGINE_URL =
   process.env.FISCAL_ENGINE_URL ?? "http://localhost:8000";
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS ?? 120000);
 
+function internalEngineHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const internalKey = (process.env.INTERNAL_API_KEY || "").trim();
+  if (internalKey) {
+    headers["X-Internal-API-Key"] = internalKey;
+  }
+  return headers;
+}
+
 export interface ModelDefinition {
   id: string;
   name: string;
@@ -788,10 +797,10 @@ async function handleProposeScenario(
   try {
     upstreamResponse = await fetch(`${FISCAL_ENGINE_URL}/api/v1/simulate`, {
       method: "POST",
-      headers: {
+      headers: internalEngineHeaders({
         "Content-Type": "application/json",
         "X-Proposal-ID": proposalId,
-      },
+      }),
       body: JSON.stringify({
         proposal_id: proposalId,
         raw_prompt: validatedPayload.raw_prompt,
@@ -923,7 +932,7 @@ server.post("/api/chat/upload-package", async (request: FastifyRequest, reply: F
   try {
     const upstream = await fetch(`${FISCAL_ENGINE_URL}/api/v1/extract-document`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: internalEngineHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ filename, content_base64: contentBase64 }),
       signal: AbortSignal.timeout(30000),
     });
@@ -1100,7 +1109,8 @@ server.post("/api/diagram/reset", async (request: FastifyRequest, reply: Fastify
  * GET /api/packages/export
  * Exports the active reform package with all applied reform widgets, short descriptions, and state.
  */
-server.get("/api/packages/export", async (_request: FastifyRequest, reply: FastifyReply) => {
+server.get("/api/packages/export", async (request: FastifyRequest, reply: FastifyReply) => {
+  await requireAuthHook(request, reply);
   await ensureInitialBudgetLoaded();
   const exportData = {
     package_title: "GovSim 2027 Fiscal Reform Package",
@@ -1126,6 +1136,7 @@ server.get("/api/packages/export", async (_request: FastifyRequest, reply: Fasti
  * Imports a reform package JSON file, restoring all reform widgets and recalculating/updating active state.
  */
 server.post("/api/packages/import", async (request: FastifyRequest, reply: FastifyReply) => {
+  await requireAuthHook(request, reply);
   await ensureInitialBudgetLoaded();
   const pkg = request.body as Record<string, unknown>;
   if (!pkg || typeof pkg !== "object" || !Array.isArray(pkg.applied_proposals)) {
@@ -1191,10 +1202,11 @@ server.post("/api/packages/import", async (request: FastifyRequest, reply: Fasti
  * dynamic macroeconomic feedback loops, growth multipliers, and debt yield risks.
  */
 server.post("/api/packages/assess", async (request: FastifyRequest, reply: FastifyReply) => {
-  await optionalAuthHook(request, reply);
-  const user = request.user;
-  const tier: UserTier = user ? user.tier : "guest";
-  const identifier = request.clientIdentifier || "guest_ip:127.0.0.1";
+  await requireAuthHook(request, reply);
+  const user = request.user!;
+  const isAdmin = user.role === "admin" || isAdminEmail(user.email);
+  const tier: UserTier = isAdmin ? "expert" : user.tier;
+  const identifier = request.clientIdentifier || `user:${user.id}`;
 
   const body = (request.body as Record<string, unknown>) || {};
   const isProQuery =
@@ -1202,7 +1214,7 @@ server.post("/api/packages/assess", async (request: FastifyRequest, reply: Fasti
     body.reasoning_effort === "high" ||
     Boolean(body.enable_search_grounding);
 
-  // Assess Queries count as 2 queries
+  // Assess Queries count as 2 credits internally
   const usageCheck = checkAndIncrementUsage(identifier, tier, isProQuery, 2);
   if (!usageCheck.allowed) {
     return reply.status(429).send({
@@ -1226,8 +1238,6 @@ server.post("/api/packages/assess", async (request: FastifyRequest, reply: Fasti
   }
 
   reply.header("X-GovSim-Tier", usageCheck.tier);
-  reply.header("X-GovSim-Queries-Remaining", usageCheck.remaining.toString());
-  reply.header("X-GovSim-Queries-Limit", usageCheck.max_limit.toString());
 
   await ensureInitialBudgetLoaded();
   const proposals =
@@ -1256,7 +1266,7 @@ server.post("/api/packages/assess", async (request: FastifyRequest, reply: Fasti
   try {
     upstreamRes = await fetch(`${FISCAL_ENGINE_URL}/api/v1/assess-package`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: internalEngineHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -1289,6 +1299,7 @@ server.post("/api/packages/assess", async (request: FastifyRequest, reply: Fasti
  * Commits the dynamically corrected summary & dual-bar chart into active budget state.
  */
 server.post("/api/packages/apply-corrections", async (request: FastifyRequest, reply: FastifyReply) => {
+  await requireAuthHook(request, reply);
   await ensureInitialBudgetLoaded();
   const body = (request.body as Record<string, unknown>) || {};
   const assessment = body.assessment as Record<string, unknown>;
@@ -1366,7 +1377,8 @@ server.get<{ Params: { proposalId: string } }>(
 /**
  * GET /api/scenarios
  */
-server.get("/api/scenarios", async (_request: FastifyRequest, reply: FastifyReply) => {
+server.get("/api/scenarios", async (request: FastifyRequest, reply: FastifyReply) => {
+  await requireAuthHook(request, reply);
   const summaries = Array.from(proposalRegistry.values()).map((item) => ({
     proposal_id: item.proposal_id,
     status: item.status,
@@ -1742,6 +1754,7 @@ server.post("/api/auth/login", async (request: FastifyRequest, reply: FastifyRep
  * Automatically provisions or links the user account in SQLite.
  */
 server.post("/api/auth/social", async (request: FastifyRequest, reply: FastifyReply) => {
+  await requireAdminHook(request, reply);
   const body = (request.body as Record<string, unknown>) || {};
   const provider = body.provider as "keycloak";
   const email = typeof body.email === "string" ? body.email.trim() : "";
@@ -1921,7 +1934,7 @@ server.post("/api/admin/model", async (request: FastifyRequest, reply: FastifyRe
   try {
     const upstream = await fetch(`${FISCAL_ENGINE_URL}/api/v1/model`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: internalEngineHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ model_name: modelName, api_key: apiKey }),
       signal: AbortSignal.timeout(4000),
     });
@@ -2192,7 +2205,7 @@ export async function startServer(): Promise<FastifyInstance> {
       if (storedModel || storedKey) {
         await fetch(`${FISCAL_ENGINE_URL}/api/v1/model`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: internalEngineHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ model_name: storedModel, api_key: storedKey }),
           signal: AbortSignal.timeout(5000),
         });

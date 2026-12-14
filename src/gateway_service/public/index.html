@@ -3237,6 +3237,11 @@
         });
 
         if (!res.ok) {
+          if (res.status === 401) {
+            closeReformsModal();
+            openAuthModal("login");
+            return;
+          }
           const err = await res.json();
           if (res.status === 429 || err?.error?.code === "TIER_LIMIT_REACHED") {
             showLimitExceededModal(err.error);
@@ -3363,13 +3368,22 @@
       }
 
       try {
+        const headers = { "Content-Type": "application/json" };
+        const token = localStorage.getItem("govsim_auth_token");
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+
         const res = await fetch("/api/packages/apply-corrections", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ assessment: lastMacroAssessment })
         });
 
         if (!res.ok) {
+          if (res.status === 401) {
+            closeReformsModal();
+            openAuthModal("login");
+            return;
+          }
           const err = await res.json();
           alert(`Failed to apply macro corrections: ${err?.error?.message || res.statusText}`);
           return;
@@ -3454,13 +3468,21 @@
           return;
         }
 
+        const headers = { "Content-Type": "application/json" };
+        const token = localStorage.getItem("govsim_auth_token");
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+
         const res = await fetch("/api/packages/import", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(pkg)
         });
 
         if (!res.ok) {
+          if (res.status === 401) {
+            openAuthModal("login");
+            return;
+          }
           const err = await res.json();
           alert(`Import failed: ${err?.error?.message || res.statusText}`);
           return;

@@ -23,12 +23,14 @@ import io
 import logging
 import os
 from pathlib import Path
+import secrets
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import docx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import APIKeyHeader
 import pypdf
 from pydantic import BaseModel
 
@@ -872,6 +874,24 @@ Provide:
 _extractor_instance = UnifiedPolicyExtractor()
 
 
+# Internal service-to-service API Key guard (set INTERNAL_API_KEY in Docker/env)
+_INTERNAL_KEY_HEADER = APIKeyHeader(name="X-Internal-API-Key", auto_error=False)
+
+
+def verify_internal_api_key(
+    api_key: Optional[str] = Depends(_INTERNAL_KEY_HEADER),
+) -> None:
+    """Require matching X-Internal-API-Key on mutating/compute internal routes when configured."""
+    expected = (os.getenv("INTERNAL_API_KEY") or "").strip()
+    if not expected:
+        return
+    if not api_key or not secrets.compare_digest(api_key, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-Internal-API-Key header.",
+        )
+
+
 # FastAPI Dependency Providers
 def get_simulator() -> FiscalSimulator:
     return FiscalSimulator(baseline=GERMANY_2027_DRAFT_BASELINE)
@@ -935,7 +955,11 @@ def extract_text_from_document(filename: str, content_bytes: bytes) -> str:
             return content_bytes.decode("latin-1", errors="replace")
 
 
-@app.post("/api/v1/extract-document", tags=["Document"])
+@app.post(
+    "/api/v1/extract-document",
+    tags=["Document"],
+    dependencies=[Depends(verify_internal_api_key)],
+)
 async def extract_document_endpoint(req: DocumentExtractRequest) -> Dict[str, Any]:
     """Extract plain text from an uploaded PDF, DOCX, or TXT file."""
     try:
@@ -1029,7 +1053,11 @@ async def get_model_info(
     }
 
 
-@app.post("/api/v1/model", tags=["Model"])
+@app.post(
+    "/api/v1/model",
+    tags=["Model"],
+    dependencies=[Depends(verify_internal_api_key)],
+)
 async def set_model_info(
     req: ModelConfigRequest,
     extractor: UnifiedPolicyExtractor = Depends(get_policy_extractor),
@@ -1090,6 +1118,7 @@ async def get_baseline_data(
     response_model=SimulationResult,
     status_code=status.HTTP_200_OK,
     tags=["Simulation"],
+    dependencies=[Depends(verify_internal_api_key)],
 )
 async def simulate_policy(
     request: SimulationRequest,
@@ -1156,6 +1185,7 @@ async def simulate_policy(
     response_model=MacroAssessmentResponse,
     status_code=status.HTTP_200_OK,
     tags=["Simulation"],
+    dependencies=[Depends(verify_internal_api_key)],
 )
 async def assess_reform_package(
     request: MacroAssessmentRequest,
