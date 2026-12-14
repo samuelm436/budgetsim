@@ -1,9 +1,18 @@
 /**
  * GovSim AI — API Gateway & Scenario Orchestrator (`gateway_service`)
  *
- * Microservice 2: Node.js + TypeScript Fastify Gateway
- * Orchestrates the English-language Policy Chat -> Calculation Preview -> "Apply to Budget"
- * workflow against the Python `fiscal_ai_engine` (German Federal Budget 2027 Government Draft).
+ * Microservice 2 (Node.js + TypeScript + Fastify, port 3000):
+ * Single entry point for the Browser SPA and REST API. It enforces authentication,
+ * tier access rules (models, reasoning depth, web search), and daily quotas before
+ * forwarding fiscal simulations to the internal Python `fiscal_ai_engine` (port 8000).
+ *
+ * Quick Map:
+ * 1. MODEL_CATALOG & Tier Access : Defines `gpt-6-luna`, `gpt-6.2-sol`, `gemini-4-hydrogen`, `gemini-4-neon`.
+ * 2. Scenario Preview & Apply    : `POST /api/scenarios/run`, `/api/chat/upload-package`, `/api/scenarios/:id/apply`.
+ * 3. Active Budget & Country     : `POST /api/diagram/country` (DE <-> ES), `/api/budget/reset`, `/api/packages/assess`.
+ * 4. Auth & Keycloak OIDC        : `/api/auth/register`, `/api/auth/login`, `/api/auth/keycloak/*`, `/api/auth/me`.
+ * 5. Saved Scenarios & Drafts    : CRUD on SQLite `saved_scenarios` and auto-saved `user_active_state`.
+ * 6. Admin Model Switcher        : `GET/POST /api/admin/model` to update runtime active model and API keys.
  */
 
 import crypto from "crypto";

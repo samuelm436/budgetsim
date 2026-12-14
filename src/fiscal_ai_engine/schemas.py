@@ -1,14 +1,11 @@
-"""Pydantic schemas for GovSim AI (Interactive Policy & Fiscal Budget Simulator).
+"""Pydantic v2 Data Contracts for GovSim AI (`schemas.py`).
 
-Designed for an executive, English-language conversational policy-to-budget workflow
-grounded in the German Federal Budget 2027 Government Draft (Regierungsentwurf 2027):
-1. User enters any abstract or concrete policy proposal in Chat.
-2. Gemini 3.8 Flash decomposes the idea into structured fiscal primitives
-   (`BudgetLineModification`, `TransferFormulaConfig`, `TaxBracketShift`), generates
-   an executive `chat_feedback` summary, and runs the deterministic microsimulation.
-3. User reviews the calculation card and clicks "Apply to Budget" to commit the changes
-   to the dual vertical stacked bar chart (Revenues vs. Expenditures) and the full
-   Before/After comparison table.
+Quick Map of Core Schemas:
+1. `PolicyExtractionSchema`      : Structured output forced on every LLM simulation call (`deconstruction_ledger`,
+                                   explicit `accounting_validation_audit`, and typed `BudgetLineModification`s).
+2. `SimulationRequest / Result`  : Typed request/response envelopes exchanged between Fastify Gateway and FastAPI.
+3. `MacroAssessmentCritiqueSchema`: Zero-base post-reform accounting ledger + elasticity line corrections returned
+                                   by the `POST /api/v1/assess-package` macroeconomic reality check.
 """
 
 from __future__ import annotations

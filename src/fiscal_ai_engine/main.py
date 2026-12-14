@@ -1,10 +1,18 @@
 """FastAPI Application for GovSim AI (`fiscal_ai_engine`).
 
-Microservice 1: Fiscal AI & Deterministic Microsimulation Engine
-- Grounded in the German Federal Budget 2027 Government Draft and Spanish State Budget 2027 (Est.).
-- Uses OpenAI (`gpt-6-luna`, `gpt-6.2-sol`) and Google Gemini (`gemini-4-hydrogen`, `gemini-4-neon`)
-  with strict Pydantic structured outputs (`PolicyExtractionSchema`), configurable reasoning depth
-  (`low`, `medium`, `high`), and optional live web search grounding.
+Microservice 1 (Python 3.12 + FastAPI, internal port 8000):
+Translates natural-language proposals and uploaded PDF/DOCX/TXT white papers into typed
+fiscal primitives via LLMs, then delegates all arithmetic to `simulator.py` (NumPy).
+
+Quick Map:
+1. UnifiedPolicyExtractor : Dispatches extraction & macro critiques to OpenAI (`gpt-6-luna`, `gpt-6.2-sol`)
+                            or Google Gemini (`gemini-4-hydrogen`, `gemini-4-neon`) with `low`/`medium`/`high`
+                            reasoning depth and optional live web search grounding.
+2. Core API Endpoints     :
+   - `GET  /api/v1/baseline`         -> Returns clean 2027 baseline (`DE` or `ES`) charts & metadata.
+   - `POST /api/v1/simulate`         -> Extracts structured deltas via LLM and runs `FiscalSimulator`.
+   - `POST /api/v1/assess-package`   -> Runs independent zero-base macro audit across stacked reforms.
+   - `POST /api/v1/extract-document` -> Extracts raw text from PDF, DOCX, or TXT files via pypdf/python-docx.
 """
 
 from __future__ import annotations

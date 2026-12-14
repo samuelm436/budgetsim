@@ -1,6 +1,13 @@
 /**
- * GovSim AI — SQLite Database Layer
- * Manages Users, Tiers & Rate Limits, Multi-Scenario Saves, and Persistent Sessions.
+ * GovSim AI — SQLite Persistence Layer (`src/data/govsim.sqlite3`)
+ *
+ * Quick Map of Tables Managed Here:
+ * - `users`                 : Registered user accounts, bcrypt password hashes, tier (`free`/`pro`/`expert`), role, OIDC link.
+ * - `saved_scenarios`       : User-saved DE & ES budget snapshots (summary JSON + applied proposal list).
+ * - `user_active_state`     : Auto-saved workspace state stored on logout so signed-in users never lose unsaved reforms.
+ * - `daily_usage`           : Per-UTC-day usage counters (`query_count`, `pro_query_count`, `normal_query_count`).
+ * - `guest_usage_transfers` : Ensures guest quota usage transfers once (idempotently) when a guest signs in.
+ * - `app_settings`          : Runtime admin configuration such as `active_model` and optional `openai_api_key`.
  */
 
 import fs from "fs";

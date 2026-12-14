@@ -1,15 +1,14 @@
-"""Deterministic Microsimulation Core for GovSim AI.
+"""Deterministic Microsimulation Core for GovSim AI (`simulator.py`).
 
-Grounded in the German Federal Budget 2027 Government Draft (Regierungsentwurf 2027,
-Bundestags-Drucksache 21/7300):
-- Total Core Expenditures: €555.4B
-- Total Non-Credit Revenues: €436.7B (including €398.6B federal tax revenues)
-- Net Borrowing Requirement (Nettokreditaufnahme): €118.7B
-
-Evaluates policy proposals decomposed into universal fiscal primitives
-(`BudgetLineModification`, `TaxBracketShift`, `TransferFormulaConfig`),
-computes dual vertical stacked bar payloads (Revenues vs. Expenditures),
-and generates a complete Before/After comparison table.
+Quick Map:
+- National Baselines (`CountryBaselineConfig`):
+  - `DE` (Germany 2027 Draft): €555.4B spending, €436.7B non-credit revenue, €118.7B net borrowing (68.8M adults).
+  - `ES` (Spain 2027 Est.):   €496.0B spending, €451.5B revenues/contributions, €44.5B deficit (40.8M adults).
+- Fiscal Math (`FiscalSimulator`):
+  Evaluates typed `BudgetLineModification`, `TaxBracketShift`, and `TransferFormulaConfig` primitives
+  using vectorized NumPy 10-decile household arrays — never allowing the LLM to compute final EUR totals.
+  Applies sign normalization, deduplication, and order-independent delta summing before zero-floor clamping,
+  then outputs dual vertical stacked bar charts and a Before/After line-item comparison table.
 """
 
 from __future__ import annotations

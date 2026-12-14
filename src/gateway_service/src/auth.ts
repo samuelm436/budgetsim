@@ -1,10 +1,11 @@
 /**
- * GovSim AI — Authentication & Identity Module
- * Supports:
- * 1. Keycloak OpenID Connect / OAuth2 Bearer Tokens
- * 2. Direct Social Login (Google & Apple ID tokens / federated OAuth)
- * 3. Local Email/Password with Bcrypt & JWT
- * 4. Automatic User Provisioning & Tier Synchronization into SQLite
+ * GovSim AI — Authentication & Identity Helpers
+ *
+ * Quick Map:
+ * - Password Security  : Bcrypt hashing (`hashPassword`) and verification (`verifyPassword`) for local accounts.
+ * - Session Tokens     : Signs & verifies 7-day JWTs (`signUserToken`) storing user id, email, tier, and role.
+ * - Keycloak OIDC      : Links external SSO logins into local SQLite records via `syncExternalUser`.
+ * - Route Hooks        : `optionalAuthHook` (allows guests + tracks IP), `requireAuthHook`, `requireAdminHook`.
  */
 
 import crypto from "crypto";
