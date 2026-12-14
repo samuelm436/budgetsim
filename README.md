@@ -16,10 +16,9 @@ budgetsim/
 ├── src/                                   # Full reproducible application source code
 │   ├── fiscal_ai_engine/                  # Microservice 1: Python 3.12 + FastAPI + NumPy + AI SDKs
 │   ├── gateway_service/                   # Microservice 2: Node.js 22 + TypeScript + Fastify + SQLite + SPA
-│   ├── keycloak/                          # Keycloak 26 OIDC/OAuth2 realm configuration & setup helper
+│   ├── keycloak/                          # Keycloak 26 OIDC/OAuth2 realm configuration (`govsim-realm.json`)
 │   ├── docker/                            # All-in-one container entrypoint & supervisord config
 │   ├── data/                              # Persistent SQLite volume mount (.gitkeep tracked; DB untracked)
-│   ├── scripts/                           # Admin role utility script
 │   ├── .env.example                       # Environment variable template
 │   ├── Dockerfile.all-in-one              # Unified container bundling FastAPI + Fastify + Keycloak + SQLite
 │   ├── docker-compose.yml                 # Default All-in-One standard deployment (+ optional `--profile split`)
@@ -57,12 +56,11 @@ flowchart LR
 
 ## Prerequisites & Required Software
 
-- **Local Manual / Unified Run**:
+- **Standard Containerized Run (Recommended)**:
+  - **Docker** & **Docker Compose** v2+
+- **Option A: Local Setup (Without Docker)**:
   - **Python** `3.11+` (tested on `3.12` / `3.13`) with `pip`
   - **Node.js** `20+` (tested on `22 LTS`) with `npm`
-  - *(Optional for local Keycloak)* **Java JDK 21+** and `node src/keycloak/setup-keycloak.js`
-- **Containerized Run**:
-  - **Docker** & **Docker Compose** v2+
 - **API Credentials**:
   - `OPENAI_API_KEY` (for `gpt-6-luna` and `gpt-6.2-sol`) and/or `GEMINI_API_KEY` (for `gemini-4-hydrogen` and `gemini-4-neon`).
 

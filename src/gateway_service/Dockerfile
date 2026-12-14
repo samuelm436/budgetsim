@@ -1,8 +1,8 @@
-FROM node:20-alpine
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
-COPY package.json tsconfig.json ./
+COPY package.json package-lock.json* tsconfig.json ./
 RUN npm install
 
 COPY src ./src

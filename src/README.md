@@ -117,3 +117,12 @@ curl -X POST http://localhost:3000/api/scenarios/run \
   -H "Content-Type: application/json" \
   -d '{"raw_prompt":"Increase defense spending by 5B EUR and cut IRPF by 3B EUR","country_code":"ES"}'
 ```
+
+---
+
+## Cloud Deployment Strategy
+
+The repository is container-native via `Dockerfile.all-in-one` and split `Dockerfile`s (`fiscal_ai_engine/Dockerfile`, `gateway_service/Dockerfile`). It can be deployed directly to **Google Cloud Run**, **AWS ECS / App Runner**, or **Azure Container Apps** by:
+1. Supplying `OPENAI_API_KEY`, `GEMINI_API_KEY`, `JWT_SECRET`, and `INTERNAL_API_KEY` as managed cloud secrets.
+2. Mounting persistent storage on `/app/data` (or migrating SQLite to Cloud SQL / PostgreSQL for multi-replica scaling).
+3. Exposing port `3000` behind an HTTPS load balancer, keeping internal FastAPI traffic protected via `X-Internal-API-Key`.
