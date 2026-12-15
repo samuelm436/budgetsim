@@ -116,7 +116,7 @@ docker compose up --build
 
 ---
 
-### Option A: Local Two-Terminal Setup (Without Docker)
+### Optional: Local Two-Terminal Setup (Without Docker)
 
 1. **Install Python Dependencies & Start Backend Engine (`fiscal_ai_engine` on Port 8000)**
    ```bash
