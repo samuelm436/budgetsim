@@ -21,7 +21,7 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-govsim-internal-service-key-2027}
       - JWT_SECRET=${JWT_SECRET:-govsim-ai-secret-key-change-in-production}
     volumes:
-      - ./data:/app/data
+      - govsim_data:/app/data
     restart: unless-stopped
 
   # ============================================================================
@@ -66,7 +66,7 @@ services:
     volumes:
       - ./gateway_service/src:/app/src
       - ./gateway_service/public:/app/public
-      - ./data:/app/data
+      - govsim_data:/app/data
     command: ["npm", "run", "dev"]
     depends_on:
       - fiscal_ai_engine
@@ -85,3 +85,6 @@ services:
       - ./keycloak/govsim-realm.json:/opt/keycloak/data/import/govsim-realm.json:ro
     ports:
       - "8081:8080"
+
+volumes:
+  govsim_data:

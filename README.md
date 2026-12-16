@@ -110,7 +110,7 @@ docker compose up --build
 - **Web Client & API Gateway**: **[http://localhost:3000](http://localhost:3000)**
 - **Python FastAPI OpenAPI / Swagger Docs**: **[http://localhost:8000/docs](http://localhost:8000/docs)**
 - **Keycloak IAM Admin Console**: **[http://localhost:8080](http://localhost:8080)** (`admin` / `admin`)
-- **Persistent Data**: Stored on the host inside `src/data/` (`govsim.sqlite3` and Keycloak H2).
+- **Persistent Data**: Stored inside the named Docker volume `govsim_data` mounted at `/app/data` (`govsim.sqlite3` and Keycloak H2).
 
 *(Optional split multi-container mode for service-by-service development: `docker compose --profile split up --build`.)*
 

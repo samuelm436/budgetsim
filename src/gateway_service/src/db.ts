@@ -162,9 +162,14 @@ export function setSetting(key: string, value: string): void {
   `).run(key, value, now);
 }
 
-// Enable foreign keys and WAL mode for high concurrency
+// Enable foreign keys and configurable journal mode (WAL default; DELETE fallback for shared mounts)
 db.pragma("foreign_keys = ON");
-db.pragma("journal_mode = WAL");
+const journalMode = (process.env.SQLITE_JOURNAL_MODE || "WAL").toUpperCase();
+try {
+  db.pragma(`journal_mode = ${journalMode}`);
+} catch {
+  db.pragma("journal_mode = DELETE");
+}
 
 // Initialize Database Schemas
 export function initDatabase(): void {

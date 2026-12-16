@@ -50,7 +50,7 @@ From inside `src/`:
 docker compose up --build
 ```
 
-This starts the **Python FastAPI Engine (`:8000/docs`)**, **Node.js Fastify Gateway & Web UI (`:3000`)**, **Keycloak 26 IAM (`:8080`, `admin`/`admin`)**, and persistent SQLite storage in `src/data/` inside one container.
+This starts the **Python FastAPI Engine (`:8000/docs`)**, **Node.js Fastify Gateway & Web UI (`:3000`)**, **Keycloak 26 IAM (`:8080`, `admin`/`admin`)**, and persistent SQLite/Keycloak storage (`govsim_data` Docker volume at `/app/data`) inside one container.
 
 *(Optional split multi-container topology: `docker compose --profile split up --build`.)*
 

@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/*.pyc
+keycloak/keycloak-*
+data/*.sqlite3*
+data/keycloak_h2
+.env
